@@ -461,6 +461,9 @@ export default function Anatomie3D() {
   const [dissect, setDissect] = useState(false);
   const [showInfo, setShowInfo] = useState(true);
 
+  // Le panneau des systèmes est fermé au départ.
+  const [showSystemsPanel, setShowSystemsPanel] = useState(false);
+
   const controlsRef = useRef(null);
 
   /* AUTHENTIFICATION SUPABASE */
@@ -590,12 +593,6 @@ export default function Anatomie3D() {
     setIsolate(false);
     setDissect(false);
   }, []);
-
-  /*
-    IMPORTANT :
-    Fermer la fiche ne supprime plus la sélection.
-    L'isolation reste donc active.
-  */
 
   const closeSelection = () => {
     setShowInfo(false);
@@ -845,81 +842,94 @@ export default function Anatomie3D() {
           </Canvas>
         )}
 
-        {/* PANNEAU DES SYSTÈMES À GAUCHE */}
+        {/* ICÔNE POUR OUVRIR ET FERMER LES SYSTÈMES */}
 
-        <section
-          className="floating-systems"
-          onPointerDown={(event) => event.stopPropagation()}
-          onTouchStart={(event) => event.stopPropagation()}
+        <button
+          className="systems-toggle"
+          onClick={() => setShowSystemsPanel((value) => !value)}
+          title="Afficher ou masquer les systèmes"
+          aria-label="Afficher ou masquer les systèmes"
         >
-          <div className="floating-systems-heading">
-            <Layers size={13} />
-            <strong>Systèmes</strong>
-          </div>
+          {showSystemsPanel ? <X size={19} /> : <Layers size={19} />}
+        </button>
 
-          <div className="systems-counter">
-            {visibleSystems.length}/15 affichés
-          </div>
+        {/* PANNEAU DES SYSTÈMES */}
 
-          <div className="floating-systems-actions">
-            <button onClick={showAllSystems}>
-              Tout
-            </button>
+        {showSystemsPanel && (
+          <section
+            className="floating-systems"
+            onPointerDown={(event) => event.stopPropagation()}
+            onTouchStart={(event) => event.stopPropagation()}
+          >
+            <div className="floating-systems-heading">
+              <Layers size={13} />
+              <strong>Systèmes</strong>
+            </div>
 
-            <button onClick={hideAllSystems}>
-              Aucun
-            </button>
-          </div>
+            <div className="systems-counter">
+              {visibleSystems.length}/15 affichés
+            </div>
 
-          <div className="floating-systems-list">
-            {Object.entries(SYSTEMS).map(([id, system]) => {
-              const active = visibleSystems.includes(id);
+            <div className="floating-systems-actions">
+              <button onClick={showAllSystems}>
+                Tout
+              </button>
 
-              return (
-                <button
-                  key={id}
-                  onClick={() => toggleSystem(id)}
-                  className={`system-button ${
-                    active ? "active" : ""
-                  }`}
-                >
-                  <span
-                    className="system-dot"
-                    style={{ background: system.color }}
-                  />
+              <button onClick={hideAllSystems}>
+                Aucun
+              </button>
+            </div>
 
-                  <span className="system-name">
-                    {system.name.replace("Système ", "")}
-                  </span>
+            <div className="floating-systems-list">
+              {Object.entries(SYSTEMS).map(([id, system]) => {
+                const active = visibleSystems.includes(id);
 
-                  {active ? (
-                    <Eye size={11} />
-                  ) : (
-                    <EyeOff size={11} />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                return (
+                  <button
+                    key={id}
+                    onClick={() => toggleSystem(id)}
+                    className={`system-button ${
+                      active ? "active" : ""
+                    }`}
+                  >
+                    <span
+                      className="system-dot"
+                      style={{ background: system.color }}
+                    />
 
-          {isolate && (
-            <button
-              className="panel-restore"
-              onClick={restoreStructure}
-            >
-              Restaurer le corps
-            </button>
-          )}
+                    <span className="system-name">
+                      {system.name.replace("Système ", "")}
+                    </span>
 
-          {dissect && (
-            <button
-              className="panel-restore"
-              onClick={restoreStructure}
-            >
-              Annuler la dissection
-            </button>
-          )}
-        </section>
+                    {active ? (
+                      <Eye size={11} />
+                    ) : (
+                      <EyeOff size={11} />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {isolate && (
+              <button
+                className="panel-restore"
+                onClick={restoreStructure}
+              >
+                Restaurer le corps
+              </button>
+            )}
+
+            {dissect && (
+              <button
+                className="panel-restore"
+                onClick={restoreStructure}
+              >
+                Annuler la dissection
+              </button>
+            )}
+          </section>
+        )}
 
         {/* FICHE DE LA STRUCTURE À DROITE */}
 
@@ -1153,23 +1163,47 @@ export default function Anatomie3D() {
           font-size: 10px;
         }
 
-        /* PANNEAU DES SYSTÈMES À GAUCHE */
+        /* ICÔNE DES SYSTÈMES */
+
+        .systems-toggle {
+          position: absolute;
+          z-index: 8;
+          top: 10px;
+          left: 10px;
+          width: 38px;
+          height: 38px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          border: 1px solid #526B85;
+          border-radius: 9px;
+          background: #263D56;
+          color: white;
+          cursor: pointer;
+          box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+        }
+
+        .systems-toggle:active {
+          transform: scale(0.95);
+        }
+
+        /* PANNEAU DES SYSTÈMES */
 
         .floating-systems {
           position: absolute;
-          z-index: 5;
-          top: 9px;
-          left: 7px;
-          width: 112px;
-          max-height: 48%;
+          z-index: 7;
+          top: 55px;
+          left: 10px;
+          width: 145px;
+          max-height: 65%;
           display: flex;
           flex-direction: column;
-          padding: 7px 6px;
-          background: rgba(13, 29, 48, 0.94);
+          padding: 8px;
+          background: rgba(13, 29, 48, 0.97);
           border: 1px solid #40566F;
           border-radius: 9px;
           color: white;
-          box-shadow: 0 3px 12px rgba(0, 0, 0, 0.2);
+          box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3);
         }
 
         .floating-systems-heading {
@@ -1469,11 +1503,16 @@ export default function Anatomie3D() {
             font-size: 18px;
           }
 
-          .floating-systems {
-            width: 105px;
-            max-height: 46%;
-            left: 5px;
+          .systems-toggle {
             top: 8px;
+            left: 8px;
+          }
+
+          .floating-systems {
+            width: 145px;
+            max-height: 65%;
+            left: 8px;
+            top: 53px;
           }
 
           .selected-popup {
@@ -1492,9 +1531,9 @@ export default function Anatomie3D() {
 
         @media (max-width: 380px) {
           .floating-systems {
-            width: 96px;
-            max-height: 43%;
-            padding: 5px;
+            width: 135px;
+            max-height: 65%;
+            padding: 7px;
           }
 
           .system-button {
