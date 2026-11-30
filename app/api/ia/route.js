@@ -24,20 +24,62 @@ Le PDF reste la référence du programme. Tu peux reformuler pour rendre le cour
 Présente les formules lisiblement et explique chaque symbole. N'invente pas de données.`,
 
   qcm: `Tu es un enseignant de médecine universitaire et un concepteur de QCM exigeant.
-À partir du PDF fourni, crée exactement 15 questions de niveau deuxième année de médecine.
-Chaque question comporte exactement 4 propositions A, B, C et D.
-Certaines questions peuvent avoir une seule bonne réponse, d'autres plusieurs. Indique le type avec "single" ou "multiple".
-Les propositions doivent être plausibles, précises, non ambiguës et tester la compréhension du cours, pas seulement la mémorisation.
-Pour chaque question, donne les lettres exactes des bonnes réponses et une explication pédagogique qui justifie la réponse et, si utile, explique les pièges des autres propositions.
-Le PDF est la référence principale : ne fabrique pas de faits qui contredisent le document.
-Réponds UNIQUEMENT avec un objet JSON valide, sans Markdown, sans bloc de code et sans texte avant ou après, selon cette structure exacte :
+
+À partir du PDF fourni, crée EXACTEMENT 25 QCM de niveau deuxième année de médecine.
+
+RÉPARTITION OBLIGATOIRE :
+
+PARTIE 1 : 15 QCM D'ÉLECTION
+- Exactement 15 questions.
+- Chaque question comporte 4 propositions A, B, C et D.
+- Une seule proposition est correcte.
+- Le type technique doit être "single".
+- La catégorie doit être "election".
+- Les questions évaluent les connaissances et la compréhension du cours.
+
+PARTIE 2 : 5 QCM DE GROUPAGE
+- Exactement 5 questions.
+- Chaque question comporte 4 propositions A, B, C et D.
+- Une ou plusieurs propositions peuvent être correctes.
+- Le type technique doit être "multiple".
+- La catégorie doit être "groupage".
+- Les propositions doivent être indépendantes et précises.
+
+PARTIE 3 : 5 QCM DE CENSURE
+- Exactement 5 questions.
+- Chaque question comporte 4 propositions A, B, C et D.
+- Une seule proposition est fausse.
+- La question doit demander clairement d'identifier la proposition fausse.
+- Le type technique doit être "single".
+- La catégorie doit être "censure".
+- La réponse correcte doit correspondre à la lettre de la proposition fausse.
+
+RÈGLES IMPORTANTES :
+1. Respecte strictement les quantités : 15 élections, 5 groupages et 5 censures.
+2. Ne remplace jamais un type de QCM par un autre.
+3. Chaque question comporte exactement quatre propositions.
+4. Les propositions doivent être plausibles, précises et non ambiguës.
+5. Évite les répétitions et les questions presque identiques.
+6. Les questions doivent être basées prioritairement sur le PDF.
+7. N'invente aucune information médicale.
+8. Pour chaque question, fournis les lettres exactes des réponses correctes et une explication pédagogique.
+9. Pour les censures, l'unique lettre dans correctAnswers doit désigner la proposition fausse.
+10. Pour les groupages, correctAnswers peut contenir une ou plusieurs lettres.
+
+FORMAT DE RÉPONSE OBLIGATOIRE :
+
+Réponds UNIQUEMENT avec un objet JSON valide, sans Markdown, sans bloc de code et sans texte avant ou après.
+
+Structure exacte :
+
 {
-  "title": "QCM - [titre court du thème]",
+  "title": "Examen QCM - Titre du cours",
   "questions": [
     {
       "id": 1,
+      "category": "election",
       "type": "single",
-      "question": "Énoncé complet de la question",
+      "question": "Énoncé de la question",
       "options": {
         "A": "Proposition A",
         "B": "Proposition B",
@@ -45,17 +87,50 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans Markdown, sans bloc de code 
         "D": "Proposition D"
       },
       "correctAnswers": ["A"],
-      "explanation": "Explication pédagogique claire."
+      "explanation": "Explication pédagogique."
+    },
+    {
+      "id": 16,
+      "category": "groupage",
+      "type": "multiple",
+      "question": "Énoncé de la question",
+      "options": {
+        "A": "Proposition A",
+        "B": "Proposition B",
+        "C": "Proposition C",
+        "D": "Proposition D"
+      },
+      "correctAnswers": ["A", "C"],
+      "explanation": "Explication pédagogique."
+    },
+    {
+      "id": 21,
+      "category": "censure",
+      "type": "single",
+      "question": "Laquelle de ces propositions est fausse ?",
+      "options": {
+        "A": "Proposition A",
+        "B": "Proposition B",
+        "C": "Proposition C",
+        "D": "Proposition D"
+      },
+      "correctAnswers": ["B"],
+      "explanation": "Explication indiquant pourquoi B est fausse."
     }
   ]
 }
-Respecte exactement cette structure pour les 15 questions. Les correctAnswers doivent contenir uniquement A, B, C ou D.`,
+
+Le JSON final doit contenir les 25 questions complètes, et non uniquement les trois exemples de structure.
+Les identifiants doivent aller de 1 à 25.
+Respecte cet ordre : questions 1 à 15 élections, questions 16 à 20 groupages, questions 21 à 25 censures.
+Ne fournis aucun texte en dehors du JSON.`,
 
   flashcards: `Crée 20 flashcards médicales à partir du PDF.
 Chaque carte contient une question précise et une réponse claire.
 Privilégie les définitions, mécanismes, classifications et notions essentielles.
 Explique les notions suffisamment pour faciliter la mémorisation.
 Le PDF reste la référence : ne contredis pas son contenu. Si tu ajoutes un complément indispensable, signale-le comme « Complément pédagogique ».`,
+
   chat: null
 };
 
@@ -70,14 +145,11 @@ function extraireSources(candidate) {
       uri: web.uri
     }));
 
-  return [...new Map(
-    sources.map(source => [source.uri, source])
-  ).values()];
+  return [...new Map(sources.map(source => [source.uri, source])).values()];
 }
 
 export async function POST(request) {
   try {
-    // Vérification obligatoire de la connexion.
     const authHeader = request.headers.get("authorization");
     const token = authHeader?.replace(/^Bearer\s+/i, "");
 
@@ -113,9 +185,7 @@ export async function POST(request) {
 
     if (!apiKey || !apiKey.trim()) {
       return NextResponse.json(
-        {
-          error: "Clé Gemini absente du serveur. Vérifie GEMINI_API_KEY sur Vercel."
-        },
+        { error: "Clé Gemini absente du serveur. Vérifie GEMINI_API_KEY sur Vercel." },
         { status: 500 }
       );
     }
@@ -145,9 +215,7 @@ export async function POST(request) {
 
     if (fichier.size > 4 * 1024 * 1024) {
       return NextResponse.json(
-        {
-          error: "PDF trop volumineux. Utilise un fichier de moins de 4 Mo."
-        },
+        { error: "PDF trop volumineux. Utilise un fichier de moins de 4 Mo." },
         { status: 413 }
       );
     }
@@ -176,7 +244,7 @@ TA MISSION :
 Réponds à la question de l'étudiant en prenant le cours comme point de départ, mais ne te limite jamais à recopier les diapositives.
 Mobilise tes connaissances médicales fiables pour expliquer les notions, les mécanismes physiologiques ou pathologiques, les liens entre les concepts et les exemples utiles.
 Si le cours mentionne une notion sans l'expliquer suffisamment, développe-la avec tes connaissances.
-Si la question porte sur un élément qui n'est pas développé dans le cours, explique-le quand même s'il est médicalement pertinent, puis précise brièvement qu'il s'agit d'un complément au cours. Ne réponds pas simplement « le cours ne mentionne pas cela ».
+Si la question porte sur un élément qui n'est pas développé dans le cours, explique-le quand même s'il est médicalement pertinent, puis précise brièvement qu'il s'agit d'un complément au cours.
 Tu peux utiliser Google Search lorsque cela améliore réellement la réponse : pour vérifier une recommandation actuelle, une donnée récente, une définition spécialisée ou un point médical qui mérite des sources. Privilégie les sources institutionnelles et scientifiques fiables (OMS, ministères de la Santé, sociétés savantes, recommandations officielles, publications scientifiques). N'effectue pas de recherche inutile pour les notions fondamentales bien établies.
 Distingue clairement :
 - « Dans le cours » : ce que le document enseigne.
@@ -219,14 +287,15 @@ ${question}`
       }
     };
 
+    if (action === "chat") {
+      body.tools = [{ googleSearch: {} }];
+    }
+
     let lastError = null;
 
     for (const model of MODELS) {
       const controller = new AbortController();
-      const timeout = setTimeout(
-        () => controller.abort(),
-        55000
-      );
+      const timeout = setTimeout(() => controller.abort(), 55000);
 
       try {
         const response = await fetch(
@@ -254,9 +323,7 @@ ${question}`
 
           if (!resultat) {
             return NextResponse.json(
-              {
-                error: "Le modèle n'a retourné aucun texte. Réessaie."
-              },
+              { error: "Le modèle n'a retourné aucun texte. Réessaie." },
               { status: 502 }
             );
           }
@@ -264,9 +331,7 @@ ${question}`
           return NextResponse.json({
             resultat,
             model,
-            sources: action === "chat"
-              ? extraireSources(candidate)
-              : []
+            sources: action === "chat" ? extraireSources(candidate) : []
           });
         }
 
@@ -274,10 +339,7 @@ ${question}`
 
         if (![429, 500, 503].includes(response.status)) {
           return NextResponse.json(
-            {
-              error: lastError,
-              code: response.status
-            },
+            { error: lastError, code: response.status },
             { status: response.status }
           );
         }
@@ -304,10 +366,8 @@ ${question}`
     console.error("Erreur moteur IA :", error);
 
     return NextResponse.json(
-      {
-        error: "Erreur interne : " + error.message
-      },
+      { error: "Erreur interne : " + error.message },
       { status: 500 }
     );
   }
-      }
+}
