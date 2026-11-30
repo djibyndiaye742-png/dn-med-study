@@ -20,6 +20,7 @@ import {
   ZoomOut,
   ArrowUp,
   ArrowDown,
+  ArrowDownToLine,
   Info,
   Layers,
   X,
@@ -933,144 +934,46 @@ export default function Anatomie3D() {
             </Canvas>
           )}
 
-          {/* STRUCTURE SÉLECTIONNÉE */}
+          {/* BANDE DE DÉFILEMENT DE LA PAGE */}
 
-          {selected && showInfo && (
-            <div
+          <div
+            aria-label="Glisser ici pour faire défiler la page"
+            title="Glisser ici pour faire défiler la page"
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: "30px",
+              zIndex: 7,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "10px",
+              background: "rgba(30, 52, 76, 0.92)",
+              borderRight: "1px solid #52657A",
+              color: "#DCE7F2",
+              touchAction: "pan-y",
+              userSelect: "none",
+              WebkitUserSelect: "none",
+              cursor: "ns-resize",
+            }}
+          >
+            <ArrowDownToLine size={17} />
+
+            <span
               style={{
-                position: "absolute",
-                top: "12px",
-                left: "12px",
-                zIndex: 5,
-                width: "min(280px, calc(100% - 76px))",
-                maxHeight: "calc(100% - 90px)",
-                overflowY: "auto",
-                background: "rgba(255, 255, 255, 0.97)",
-                backdropFilter: "blur(10px)",
-                border: "1px solid #D7E5F4",
-                borderRadius: "12px",
-                padding: "13px",
-                boxShadow: "0 5px 22px rgba(0,0,0,0.28)",
-                color: "#172337",
-                pointerEvents: "auto",
+                writingMode: "vertical-rl",
+                transform: "rotate(180deg)",
+                fontSize: "9px",
+                fontWeight: "700",
+                letterSpacing: "1px",
               }}
             >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: "8px",
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: "11px",
-                    fontWeight: "700",
-                    color: "#64748B",
-                    textTransform: "uppercase",
-                    letterSpacing: "0.4px",
-                  }}
-                >
-                  Structure sélectionnée
-                </span>
-
-                <button
-                  onClick={() => {
-                    setSelected(null);
-                    setIsolate(false);
-                  }}
-                  title="Fermer"
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    width: "28px",
-                    height: "28px",
-                    flexShrink: 0,
-                    border: 0,
-                    background: "#F1F5F9",
-                    color: "#334155",
-                    borderRadius: "7px",
-                    cursor: "pointer",
-                  }}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <h3
-                style={{
-                  fontSize: "17px",
-                  lineHeight: 1.35,
-                  color: "#1D4ED8",
-                  margin: "10px 0 8px",
-                  overflowWrap: "anywhere",
-                }}
-              >
-                {selected.name}
-              </h3>
-
-              <div
-                style={{
-                  display: "inline-block",
-                  padding: "5px 8px",
-                  borderRadius: "6px",
-                  background: "#EFF6FF",
-                  color: "#1E40AF",
-                  fontSize: "11px",
-                  fontWeight: "600",
-                  marginBottom: "7px",
-                }}
-              >
-                {selectedSystem}
-              </div>
-
-              <p
-                style={{
-                  fontSize: "10px",
-                  color: "#94A3B8",
-                  margin: "3px 0 10px",
-                  wordBreak: "break-all",
-                }}
-              >
-                Identifiant : {selected.id}
-              </p>
-
-              <div
-                style={{
-                  display: "flex",
-                  gap: "7px",
-                  flexWrap: "wrap",
-                }}
-              >
-                <button
-                  onClick={isolateStructure}
-                  style={{
-                    padding: "8px 10px",
-                    background: "#2563EB",
-                    color: "white",
-                    border: "none",
-                    borderRadius: "7px",
-                    fontSize: "10px",
-                    fontWeight: "700",
-                    cursor: "pointer",
-                  }}
-                >
-                  Isoler
-                </button>
-
-                {isolate && (
-                  <button
-                    onClick={() => setIsolate(false)}
-                    style={smallButton}
-                  >
-                    Voir le système
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
+              DÉFILER
+            </span>
+          </div>
 
           {/* COMMANDES DE NAVIGATION ET DE ZOOM */}
 
@@ -1153,7 +1056,7 @@ export default function Anatomie3D() {
               <div
                 style={{
                   position: "absolute",
-                  left: "12px",
+                  left: "42px",
                   bottom: "15px",
                   padding: "9px 12px",
                   borderRadius: "9px",
@@ -1178,6 +1081,137 @@ export default function Anatomie3D() {
             padding: "14px",
           }}
         >
+          {/* INFORMATIONS SUR LA STRUCTURE SÉLECTIONNÉE */}
+
+          {selected && showInfo && (
+            <section
+              style={{
+                background: "white",
+                padding: "15px",
+                borderRadius: "12px",
+                border: "1px solid #D7E5F4",
+                boxShadow: "0 2px 8px rgba(15, 23, 42, 0.04)",
+                color: "#172337",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "8px",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: "11px",
+                    fontWeight: "700",
+                    color: "#64748B",
+                    textTransform: "uppercase",
+                    letterSpacing: "0.4px",
+                  }}
+                >
+                  Structure sélectionnée
+                </span>
+
+                <button
+                  onClick={() => {
+                    setSelected(null);
+                    setIsolate(false);
+                  }}
+                  title="Fermer"
+                  aria-label="Fermer les informations"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: "30px",
+                    height: "30px",
+                    flexShrink: 0,
+                    border: 0,
+                    background: "#F1F5F9",
+                    color: "#334155",
+                    borderRadius: "7px",
+                    cursor: "pointer",
+                  }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <h3
+                style={{
+                  fontSize: "17px",
+                  lineHeight: 1.35,
+                  color: "#1D4ED8",
+                  margin: "10px 0 8px",
+                  overflowWrap: "anywhere",
+                }}
+              >
+                {selected.name}
+              </h3>
+
+              <div
+                style={{
+                  display: "inline-block",
+                  padding: "5px 8px",
+                  borderRadius: "6px",
+                  background: "#EFF6FF",
+                  color: "#1E40AF",
+                  fontSize: "11px",
+                  fontWeight: "600",
+                  marginBottom: "7px",
+                }}
+              >
+                {selectedSystem}
+              </div>
+
+              <p
+                style={{
+                  fontSize: "10px",
+                  color: "#94A3B8",
+                  margin: "3px 0 10px",
+                  wordBreak: "break-all",
+                }}
+              >
+                Identifiant : {selected.id}
+              </p>
+
+              <div
+                style={{
+                  display: "flex",
+                  gap: "7px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <button
+                  onClick={isolateStructure}
+                  style={{
+                    padding: "8px 12px",
+                    background: "#2563EB",
+                    color: "white",
+                    border: "none",
+                    borderRadius: "7px",
+                    fontSize: "11px",
+                    fontWeight: "700",
+                    cursor: "pointer",
+                  }}
+                >
+                  Isoler
+                </button>
+
+                {isolate && (
+                  <button
+                    onClick={() => setIsolate(false)}
+                    style={smallButton}
+                  >
+                    Voir le système
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+
           {/* SYSTÈMES ANATOMIQUES */}
 
           <section
@@ -1226,6 +1260,7 @@ export default function Anatomie3D() {
                 gap: "8px",
                 marginTop: "13px",
                 marginBottom: "13px",
+                flexWrap: "wrap",
               }}
             >
               <button
@@ -1331,10 +1366,14 @@ export default function Anatomie3D() {
                 Active un ou plusieurs systèmes anatomiques.
                 Touche ensuite une structure du modèle pour
                 afficher son nom et ses informations. Fais
-                glisser ton doigt pour tourner le corps et
-                utilise deux doigts pour zoomer. Les boutons
-                fléchés permettent de déplacer la vue vers le
-                haut ou vers le bas sans changer le zoom.
+                glisser ton doigt directement sur le modèle
+                pour le tourner et utilise deux doigts pour
+                zoomer. Pour descendre vers les systèmes
+                anatomiques, fais glisser ton doigt sur la
+                bande verticale « DÉFILER » située à gauche
+                du visualiseur. Les boutons fléchés permettent
+                de déplacer la vue vers le haut ou vers le bas
+                sans changer le zoom.
               </p>
             </section>
           )}
