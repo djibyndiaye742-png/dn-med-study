@@ -417,7 +417,17 @@ export default function Anatomie3D() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const [visibleSystems, setVisibleSystems] = useState([]);
+  /* 
+     PAR DÉFAUT :
+     Tous les systèmes sont visibles sauf le système tégumentaire.
+  */
+
+  const [visibleSystems, setVisibleSystems] = useState(() =>
+    Object.keys(SYSTEMS).filter(
+      (systemId) => systemId !== "integumentary"
+    )
+  );
+
   const [selected, setSelected] = useState(null);
   const [isolate, setIsolate] = useState(false);
   const [showInfo, setShowInfo] = useState(true);
@@ -640,12 +650,6 @@ export default function Anatomie3D() {
 
   /* =====================================================
      DÉPLACEMENT VERTICAL DE LA VUE
-     
-     Ces deux commandes déplacent simultanément la caméra
-     et la cible des OrbitControls.
-
-     La distance entre la caméra et la cible ne change pas :
-     le niveau de zoom reste donc identique.
   ===================================================== */
 
   const moveViewUp = () => {
