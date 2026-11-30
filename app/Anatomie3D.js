@@ -198,7 +198,7 @@ async function loadAtlas() {
 }
 
 /* =========================================================
-   SCÈNE 3D — SÉLECTION ET EXPLORATION ANATOMIQUE
+   SCÈNE 3D
 ========================================================= */
 
 function AnatomicalScene({
@@ -235,8 +235,7 @@ function AnatomicalScene({
         selectedConcept != null &&
         objectKey === selectedConcept;
 
-      const hiddenByDissection =
-        dissect && selected;
+      const hiddenByDissection = dissect && selected;
 
       object.visible =
         systemVisible &&
@@ -251,7 +250,7 @@ function AnatomicalScene({
     dissect,
   ]);
 
-  /* MISE EN ÉVIDENCE DE LA STRUCTURE SÉLECTIONNÉE */
+  /* MISE EN ÉVIDENCE DE LA STRUCTURE */
 
   useEffect(() => {
     if (!model) return;
@@ -287,7 +286,7 @@ function AnatomicalScene({
     });
   }, [model, selectedConcept, dissect]);
 
-  /* DÉTECTION DES TOUCHERS SUR LE MODÈLE */
+  /* DÉTECTION DES TOUCHERS */
 
   useEffect(() => {
     if (!model) return;
@@ -323,7 +322,6 @@ function AnatomicalScene({
 
       startPointer = null;
 
-      // Ne pas sélectionner lorsque l'utilisateur fait tourner le corps.
       if (distance > 8) return;
 
       const rect = canvas.getBoundingClientRect();
@@ -369,7 +367,6 @@ function AnatomicalScene({
 
       if (!hit) return;
 
-      // Position du point touché sur l'écran.
       const projectedPoint = hit.point.clone().project(camera);
 
       const screenX =
@@ -453,8 +450,6 @@ export default function Anatomie3D() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  /* Tous les systèmes visibles sauf le tégumentaire */
-
   const [visibleSystems, setVisibleSystems] = useState(() =>
     Object.keys(SYSTEMS).filter(
       (systemId) => systemId !== "integumentary"
@@ -468,9 +463,7 @@ export default function Anatomie3D() {
 
   const controlsRef = useRef(null);
 
-  /* =====================================================
-     AUTHENTIFICATION SUPABASE
-  ===================================================== */
+  /* AUTHENTIFICATION SUPABASE */
 
   useEffect(() => {
     let active = true;
@@ -541,9 +534,7 @@ export default function Anatomie3D() {
     };
   }, []);
 
-  /* =====================================================
-     CHARGEMENT DE L'ATLAS
-  ===================================================== */
+  /* CHARGEMENT DE L'ATLAS */
 
   useEffect(() => {
     if (!authChecked || !isAuthenticated) return;
@@ -591,9 +582,7 @@ export default function Anatomie3D() {
     };
   }, [authChecked, isAuthenticated]);
 
-  /* =====================================================
-     ACTIONS DE SÉLECTION
-  ===================================================== */
+  /* SÉLECTION */
 
   const handleSelect = useCallback((part) => {
     setSelected({ ...part });
@@ -602,15 +591,17 @@ export default function Anatomie3D() {
     setDissect(false);
   }, []);
 
+  /*
+    IMPORTANT :
+    Fermer la fiche ne supprime plus la sélection.
+    L'isolation reste donc active.
+  */
+
   const closeSelection = () => {
-    setSelected(null);
-    setIsolate(false);
-    setDissect(false);
+    setShowInfo(false);
   };
 
-  /* =====================================================
-     GESTION DES SYSTÈMES
-  ===================================================== */
+  /* GESTION DES SYSTÈMES */
 
   const toggleSystem = useCallback((systemId) => {
     setVisibleSystems((previous) => {
@@ -633,11 +624,10 @@ export default function Anatomie3D() {
     setSelected(null);
     setIsolate(false);
     setDissect(false);
+    setShowInfo(false);
   };
 
-  /* =====================================================
-     ISOLER UNE STRUCTURE
-  ===================================================== */
+  /* ISOLER UNE STRUCTURE */
 
   const isolateStructure = () => {
     if (!selected) return;
@@ -654,11 +644,7 @@ export default function Anatomie3D() {
     setIsolate(true);
   };
 
-  /* =====================================================
-     DISSÉQUER UNE STRUCTURE
-     Masque la structure sélectionnée pour observer
-     les structures situées derrière.
-  ===================================================== */
+  /* DISSÉQUER UNE STRUCTURE */
 
   const dissectStructure = () => {
     if (!selected) return;
@@ -675,14 +661,14 @@ export default function Anatomie3D() {
     setDissect(true);
   };
 
+  /* RESTAURER LE CORPS */
+
   const restoreStructure = () => {
     setIsolate(false);
     setDissect(false);
   };
 
-  /* =====================================================
-     ZOOM
-  ===================================================== */
+  /* ZOOM */
 
   const zoomIn = () => {
     const controls = controlsRef.current;
@@ -720,9 +706,7 @@ export default function Anatomie3D() {
     controls.update();
   };
 
-  /* =====================================================
-     DÉPLACEMENT VERTICAL
-  ===================================================== */
+  /* DÉPLACEMENT VERTICAL */
 
   const moveViewUp = () => {
     const controls = controlsRef.current;
@@ -754,31 +738,7 @@ export default function Anatomie3D() {
     ? SYSTEMS[selected.system]?.name || selected.system
     : "";
 
-  /* POSITION DE LA PETITE FICHE À CÔTÉ DU POINT TOUCHÉ */
-
-  const popupLeft = selected
-    ? Math.max(
-        8,
-        Math.min(
-          selected.screenX + 14,
-          (selected.viewerWidth || 300) - 198
-        )
-      )
-    : 8;
-
-  const popupTop = selected
-    ? Math.max(
-        8,
-        Math.min(
-          selected.screenY - 24,
-          (selected.viewerHeight || 570) - 155
-        )
-      )
-    : 8;
-
-  /* =====================================================
-     ATTENTE AUTHENTIFICATION
-  ===================================================== */
+  /* ATTENTE AUTHENTIFICATION */
 
   if (!authChecked || !isAuthenticated) {
     return (
@@ -806,9 +766,7 @@ export default function Anatomie3D() {
     );
   }
 
-  /* =====================================================
-     INTERFACE PRINCIPALE
-  ===================================================== */
+  /* INTERFACE PRINCIPALE */
 
   return (
     <div className="anatomy-container">
@@ -824,7 +782,7 @@ export default function Anatomie3D() {
         <span className="atlas-badge">Human Atlas</span>
       </header>
 
-      {/* MODÈLE 3D — PLEINE LARGEUR */}
+      {/* MODÈLE 3D */}
 
       <div className="viewer">
 
@@ -887,16 +845,89 @@ export default function Anatomie3D() {
           </Canvas>
         )}
 
-        {/* PETITE FICHE À CÔTÉ DE LA STRUCTURE TOUCHÉE */}
+        {/* PANNEAU DES SYSTÈMES À GAUCHE */}
+
+        <section
+          className="floating-systems"
+          onPointerDown={(event) => event.stopPropagation()}
+          onTouchStart={(event) => event.stopPropagation()}
+        >
+          <div className="floating-systems-heading">
+            <Layers size={13} />
+            <strong>Systèmes</strong>
+          </div>
+
+          <div className="systems-counter">
+            {visibleSystems.length}/15 affichés
+          </div>
+
+          <div className="floating-systems-actions">
+            <button onClick={showAllSystems}>
+              Tout
+            </button>
+
+            <button onClick={hideAllSystems}>
+              Aucun
+            </button>
+          </div>
+
+          <div className="floating-systems-list">
+            {Object.entries(SYSTEMS).map(([id, system]) => {
+              const active = visibleSystems.includes(id);
+
+              return (
+                <button
+                  key={id}
+                  onClick={() => toggleSystem(id)}
+                  className={`system-button ${
+                    active ? "active" : ""
+                  }`}
+                >
+                  <span
+                    className="system-dot"
+                    style={{ background: system.color }}
+                  />
+
+                  <span className="system-name">
+                    {system.name.replace("Système ", "")}
+                  </span>
+
+                  {active ? (
+                    <Eye size={11} />
+                  ) : (
+                    <EyeOff size={11} />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {isolate && (
+            <button
+              className="panel-restore"
+              onClick={restoreStructure}
+            >
+              Restaurer le corps
+            </button>
+          )}
+
+          {dissect && (
+            <button
+              className="panel-restore"
+              onClick={restoreStructure}
+            >
+              Annuler la dissection
+            </button>
+          )}
+        </section>
+
+        {/* FICHE DE LA STRUCTURE À DROITE */}
 
         {selected && showInfo && (
           <div
             className="selected-popup"
-            style={{
-              left: `${popupLeft}px`,
-              top: `${popupTop}px`,
-            }}
             onPointerDown={(event) => event.stopPropagation()}
+            onTouchStart={(event) => event.stopPropagation()}
           >
             <div className="popup-heading">
               <span>STRUCTURE SÉLECTIONNÉE</span>
@@ -907,7 +938,7 @@ export default function Anatomie3D() {
                 aria-label="Fermer les informations"
                 className="close-button"
               >
-                <X size={14} />
+                <X size={13} />
               </button>
             </div>
 
@@ -920,14 +951,18 @@ export default function Anatomie3D() {
             <div className="selected-actions">
               <button
                 onClick={isolateStructure}
-                className="isolate-button"
+                className={`isolate-button ${
+                  isolate ? "chosen" : ""
+                }`}
               >
                 Isoler
               </button>
 
               <button
                 onClick={dissectStructure}
-                className="dissect-button"
+                className={`dissect-button ${
+                  dissect ? "chosen" : ""
+                }`}
               >
                 Disséquer
               </button>
@@ -946,8 +981,10 @@ export default function Anatomie3D() {
 
         {/* COMMANDES DU MODÈLE */}
 
-        <div className="viewer-controls">
-
+        <div
+          className="viewer-controls"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
           <button
             onClick={zoomIn}
             title="Zoom avant"
@@ -1005,64 +1042,8 @@ export default function Anatomie3D() {
               Active un système pour afficher les structures.
             </div>
           )}
+
       </div>
-
-      {/* SYSTÈMES ANATOMIQUES — SOUS LE MODÈLE */}
-
-      <section className="systems-section">
-
-        <div className="systems-heading">
-          <h3>
-            <Layers size={19} />
-            Systèmes anatomiques
-          </h3>
-
-          <span>{visibleSystems.length}/15 affichés</span>
-        </div>
-
-        <div className="systems-actions">
-          <button onClick={showAllSystems}>
-            Tout afficher
-          </button>
-
-          <button onClick={hideAllSystems}>
-            Tout masquer
-          </button>
-        </div>
-
-        <div className="systems-list">
-          {Object.entries(SYSTEMS).map(([id, system]) => {
-            const active = visibleSystems.includes(id);
-
-            return (
-              <button
-                key={id}
-                onClick={() => toggleSystem(id)}
-                className={`system-button ${
-                  active ? "active" : ""
-                }`}
-              >
-                <span
-                  className="system-dot"
-                  style={{
-                    background: system.color,
-                  }}
-                />
-
-                <span className="system-name">
-                  {system.name}
-                </span>
-
-                {active ? (
-                  <Eye size={16} />
-                ) : (
-                  <EyeOff size={16} />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </section>
 
       {/* AIDE */}
 
@@ -1129,7 +1110,7 @@ export default function Anatomie3D() {
           white-space: nowrap;
         }
 
-        /* MODÈLE EN PLEINE LARGEUR */
+        /* ZONE DU MODÈLE */
 
         .viewer {
           position: relative;
@@ -1143,7 +1124,7 @@ export default function Anatomie3D() {
         .viewer-error {
           position: absolute;
           inset: 0;
-          z-index: 5;
+          z-index: 10;
           display: flex;
           flex-direction: column;
           align-items: center;
@@ -1172,18 +1153,141 @@ export default function Anatomie3D() {
           font-size: 10px;
         }
 
-        /* FICHE FLOTTANTE DE LA STRUCTURE */
+        /* PANNEAU DES SYSTÈMES À GAUCHE */
+
+        .floating-systems {
+          position: absolute;
+          z-index: 5;
+          top: 9px;
+          left: 7px;
+          width: 112px;
+          max-height: 48%;
+          display: flex;
+          flex-direction: column;
+          padding: 7px 6px;
+          background: rgba(13, 29, 48, 0.94);
+          border: 1px solid #40566F;
+          border-radius: 9px;
+          color: white;
+          box-shadow: 0 3px 12px rgba(0, 0, 0, 0.2);
+        }
+
+        .floating-systems-heading {
+          display: flex;
+          align-items: center;
+          gap: 5px;
+          font-size: 10px;
+          padding: 2px 1px 4px;
+        }
+
+        .systems-counter {
+          color: #AFC3D9;
+          font-size: 8px;
+          padding-bottom: 5px;
+        }
+
+        .floating-systems-actions {
+          display: flex;
+          gap: 4px;
+          margin-bottom: 5px;
+        }
+
+        .floating-systems-actions button {
+          flex: 1;
+          padding: 4px 2px;
+          border: 1px solid #526B85;
+          border-radius: 5px;
+          background: #263D56;
+          color: white;
+          font-size: 8px;
+          font-weight: 700;
+          cursor: pointer;
+        }
+
+        .floating-systems-list {
+          min-height: 0;
+          overflow-y: auto;
+          overflow-x: hidden;
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          padding-right: 2px;
+          overscroll-behavior: contain;
+          touch-action: pan-y;
+          -webkit-overflow-scrolling: touch;
+          scrollbar-width: thin;
+          scrollbar-color: #607D9B transparent;
+        }
+
+        .system-button {
+          width: 100%;
+          min-width: 0;
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          text-align: left;
+          padding: 5px 3px;
+          border-radius: 5px;
+          border: 1px solid #344B63;
+          background: #192D44;
+          color: #DCE7F2;
+          cursor: pointer;
+          font-size: 8px;
+          font-weight: 500;
+        }
+
+        .system-button.active {
+          border-color: #4B91F1;
+          background: #203F64;
+          color: white;
+          font-weight: 700;
+        }
+
+        .system-dot {
+          width: 7px;
+          height: 7px;
+          flex-shrink: 0;
+          border-radius: 50%;
+        }
+
+        .system-name {
+          flex: 1;
+          min-width: 0;
+          line-height: 1.2;
+          overflow-wrap: anywhere;
+        }
+
+        .system-button :global(svg) {
+          flex-shrink: 0;
+        }
+
+        .panel-restore {
+          width: 100%;
+          margin-top: 5px;
+          padding: 6px 3px;
+          border: 0;
+          border-radius: 5px;
+          background: #2563EB;
+          color: white;
+          font-size: 8px;
+          font-weight: 700;
+          cursor: pointer;
+        }
+
+        /* FICHE DE STRUCTURE À DROITE */
 
         .selected-popup {
           position: absolute;
           z-index: 6;
-          width: 184px;
-          max-width: calc(100% - 16px);
-          padding: 10px;
+          top: 10px;
+          right: 7px;
+          width: 150px;
+          max-width: 43%;
+          padding: 8px;
           background: rgba(255, 255, 255, 0.97);
           border: 1px solid #C9D8EA;
-          border-radius: 10px;
-          box-shadow: 0 5px 22px rgba(0, 0, 0, 0.28);
+          border-radius: 9px;
+          box-shadow: 0 4px 15px rgba(0, 0, 0, 0.25);
           color: #172337;
           pointer-events: auto;
         }
@@ -1192,61 +1296,61 @@ export default function Anatomie3D() {
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 5px;
+          gap: 3px;
         }
 
         .popup-heading > span {
-          font-size: 8px;
+          font-size: 7px;
           font-weight: 800;
           color: #64748B;
-          letter-spacing: 0.2px;
+          letter-spacing: 0.1px;
         }
 
         .close-button {
-          width: 23px;
-          height: 23px;
+          width: 20px;
+          height: 20px;
           flex-shrink: 0;
           display: flex;
           align-items: center;
           justify-content: center;
           border: 0;
-          border-radius: 6px;
+          border-radius: 5px;
           background: #F1F5F9;
           color: #334155;
           cursor: pointer;
         }
 
         .selected-popup h3 {
-          font-size: 12px;
+          font-size: 10px;
           line-height: 1.35;
           color: #1D4ED8;
-          margin: 7px 0;
+          margin: 6px 0;
           overflow-wrap: anywhere;
         }
 
         .selected-system {
           display: inline-block;
-          padding: 4px 6px;
+          padding: 3px 5px;
           border-radius: 5px;
           background: #EFF6FF;
           color: #1E40AF;
-          font-size: 9px;
+          font-size: 8px;
           font-weight: 700;
         }
 
         .selected-actions {
           display: flex;
-          gap: 5px;
-          margin-top: 9px;
+          gap: 4px;
+          margin-top: 7px;
         }
 
         .isolate-button,
         .dissect-button,
         .restore-button {
-          padding: 6px 8px;
+          padding: 6px 4px;
           border: 0;
-          border-radius: 6px;
-          font-size: 9px;
+          border-radius: 5px;
+          font-size: 8px;
           font-weight: 700;
           cursor: pointer;
         }
@@ -1263,9 +1367,15 @@ export default function Anatomie3D() {
           flex: 1;
         }
 
+        .isolate-button.chosen,
+        .dissect-button.chosen {
+          outline: 2px solid #72A8FF;
+          outline-offset: 1px;
+        }
+
         .restore-button {
           width: 100%;
-          margin-top: 6px;
+          margin-top: 5px;
           background: #E2E8F0;
           color: #334155;
         }
@@ -1274,12 +1384,12 @@ export default function Anatomie3D() {
 
         .viewer-controls {
           position: absolute;
-          right: 10px;
-          bottom: 12px;
+          right: 8px;
+          bottom: 10px;
           display: flex;
           flex-direction: column;
-          gap: 6px;
-          z-index: 4;
+          gap: 5px;
+          z-index: 7;
         }
 
         .control-separator {
@@ -1301,113 +1411,10 @@ export default function Anatomie3D() {
           z-index: 3;
         }
 
-        /* SYSTÈMES SOUS LE MODÈLE */
-
-        .systems-section {
-          padding: 13px;
-          background: #F4F6FA;
-          border-top: 1px solid #DCE3EC;
-        }
-
-        .systems-heading {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          gap: 8px;
-          margin-bottom: 10px;
-        }
-
-        .systems-heading h3 {
-          display: flex;
-          align-items: center;
-          gap: 7px;
-          font-size: 15px;
-          margin: 0;
-          color: #172337;
-        }
-
-        .systems-heading > span {
-          font-size: 11px;
-          color: #718096;
-          white-space: nowrap;
-        }
-
-        .systems-actions {
-          display: flex;
-          gap: 8px;
-          margin-bottom: 10px;
-        }
-
-        .systems-actions button {
-          flex: 1;
-          padding: 9px;
-          background: #E9EEF5;
-          color: #334155;
-          border: 1px solid #D8E1EC;
-          border-radius: 8px;
-          font-size: 11px;
-          font-weight: 700;
-          cursor: pointer;
-        }
-
-        .systems-list {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 7px;
-          max-height: 270px;
-          overflow-y: auto;
-          overflow-x: hidden;
-          padding: 2px 3px 5px 0;
-          overscroll-behavior: contain;
-          touch-action: pan-y;
-          -webkit-overflow-scrolling: touch;
-        }
-
-        .system-button {
-          width: 100%;
-          min-width: 0;
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          text-align: left;
-          padding: 10px 8px;
-          border-radius: 8px;
-          border: 1px solid #DCE3EC;
-          background: white;
-          color: #26364A;
-          cursor: pointer;
-          font-size: 11px;
-          font-weight: 500;
-        }
-
-        .system-button.active {
-          border-color: #2563EB;
-          background: #EFF6FF;
-          font-weight: 700;
-        }
-
-        .system-dot {
-          width: 10px;
-          height: 10px;
-          flex-shrink: 0;
-          border-radius: 50%;
-        }
-
-        .system-name {
-          flex: 1;
-          min-width: 0;
-          overflow-wrap: anywhere;
-          line-height: 1.35;
-        }
-
-        .system-button :global(svg) {
-          flex-shrink: 0;
-        }
-
         /* AIDE ET ATTRIBUTION */
 
         .help-card {
-          margin: 0 13px 10px;
+          margin: 10px 13px;
           padding: 11px;
           background: #EFF6FF;
           border: 1px solid #DCEBFA;
@@ -1462,43 +1469,51 @@ export default function Anatomie3D() {
             font-size: 18px;
           }
 
-          .viewer-controls {
-            right: 7px;
-            bottom: 9px;
-            gap: 5px;
-          }
-
-          .systems-section {
-            padding: 10px;
-          }
-
-          .systems-list {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 6px;
-          }
-
-          .system-button {
-            font-size: 10px;
-            padding: 9px 6px;
+          .floating-systems {
+            width: 105px;
+            max-height: 46%;
+            left: 5px;
+            top: 8px;
           }
 
           .selected-popup {
-            width: 170px;
+            width: 140px;
+            right: 5px;
+            top: 8px;
+            padding: 7px;
+          }
+
+          .viewer-controls {
+            right: 6px;
+            bottom: 8px;
+            gap: 5px;
           }
         }
 
         @media (max-width: 380px) {
-          .systems-list {
-            grid-template-columns: 1fr;
+          .floating-systems {
+            width: 96px;
+            max-height: 43%;
+            padding: 5px;
+          }
+
+          .system-button {
+            font-size: 7px;
+            padding: 4px 2px;
           }
 
           .selected-popup {
-            width: 158px;
-            padding: 8px;
+            width: 130px;
+            max-width: 42%;
+            padding: 6px;
           }
 
           .selected-popup h3 {
-            font-size: 11px;
+            font-size: 9px;
+          }
+
+          .popup-heading > span {
+            font-size: 6px;
           }
         }
 
