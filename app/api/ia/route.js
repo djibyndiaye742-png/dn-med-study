@@ -4,6 +4,8 @@ import { NextResponse } from "next/server";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
+const MAX_PDF_SIZE = 50 * 1024 * 1024;
+
 const MODELS = [
   "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite"
@@ -35,7 +37,6 @@ PARTIE 1 : 15 QCM D'ÉLECTION
 - Une seule proposition est correcte.
 - Le type technique doit être "single".
 - La catégorie doit être "election".
-- Les questions évaluent les connaissances et la compréhension du cours.
 
 PARTIE 2 : 5 QCM DE GROUPAGE
 - Exactement 5 questions.
@@ -43,7 +44,6 @@ PARTIE 2 : 5 QCM DE GROUPAGE
 - Une ou plusieurs propositions peuvent être correctes.
 - Le type technique doit être "multiple".
 - La catégorie doit être "groupage".
-- Les propositions doivent être indépendantes et précises.
 
 PARTIE 3 : 5 QCM DE CENSURE
 - Exactement 5 questions.
@@ -88,39 +88,11 @@ Structure exacte :
       },
       "correctAnswers": ["A"],
       "explanation": "Explication pédagogique."
-    },
-    {
-      "id": 16,
-      "category": "groupage",
-      "type": "multiple",
-      "question": "Énoncé de la question",
-      "options": {
-        "A": "Proposition A",
-        "B": "Proposition B",
-        "C": "Proposition C",
-        "D": "Proposition D"
-      },
-      "correctAnswers": ["A", "C"],
-      "explanation": "Explication pédagogique."
-    },
-    {
-      "id": 21,
-      "category": "censure",
-      "type": "single",
-      "question": "Laquelle de ces propositions est fausse ?",
-      "options": {
-        "A": "Proposition A",
-        "B": "Proposition B",
-        "C": "Proposition C",
-        "D": "Proposition D"
-      },
-      "correctAnswers": ["B"],
-      "explanation": "Explication indiquant pourquoi B est fausse."
     }
   ]
 }
 
-Le JSON final doit contenir les 25 questions complètes, et non uniquement les trois exemples de structure.
+Le JSON final doit contenir les 25 questions complètes, et non uniquement les exemples de structure.
 Les identifiants doivent aller de 1 à 25.
 Respecte cet ordre : questions 1 à 15 élections, questions 16 à 20 groupages, questions 21 à 25 censures.
 Ne fournis aucun texte en dehors du JSON.`,
@@ -149,6 +121,9 @@ function extraireSources(candidate) {
 }
 
 export async function POST(request) {
+  let supabase = null;
+  let storagePath = null;
+
   try {
     const authHeader = request.headers.get("authorization");
     const token = authHeader?.replace(/^Bearer\s+/i, "");
@@ -160,10 +135,25 @@ export async function POST(request) {
       );
     }
 
-    const supabaseAuth = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+    if (!supabaseUrl || !supabaseKey) {
+      return NextResponse.json(
+        { error: "Configuration Supabase incomplète sur le serveur." },
+        { status: 500 }
+      );
+    }
+
+    supabase = createClient(
+      supabaseUrl,
+      supabaseKey,
       {
+        global: {
+          headers: {
+            Authorization: `Bearer ${token}`
+          }
+        },
         auth: {
           persistSession: false,
           autoRefreshToken: false
@@ -172,7 +162,7 @@ export async function POST(request) {
     );
 
     const { data: authData, error: authError } =
-      await supabaseAuth.auth.getUser(token);
+      await supabase.auth.getUser(token);
 
     if (authError || !authData.user) {
       return NextResponse.json(
@@ -181,42 +171,38 @@ export async function POST(request) {
       );
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    const userId = authData.user.id;
 
-    if (!apiKey || !apiKey.trim()) {
+    let body;
+
+    try {
+      body = await request.json();
+    } catch {
       return NextResponse.json(
-        { error: "Clé Gemini absente du serveur. Vérifie GEMINI_API_KEY sur Vercel." },
-        { status: 500 }
+        { error: "Données de requête invalides." },
+        { status: 400 }
       );
     }
 
-    const formData = await request.formData();
-    const fichier = formData.get("fichier");
-    const actionRecue = formData.get("action");
+    storagePath = String(body.storagePath || "");
+    const fileName = String(body.fileName || "");
+    const actionRecue = String(body.action || "");
     const action = actionRecue === "question" ? "chat" : actionRecue;
-    const question = String(formData.get("question") || "");
+    const question = String(body.question || "");
 
-    if (!fichier || typeof fichier.arrayBuffer !== "function") {
+    if (!storagePath || !storagePath.startsWith(`${userId}/`)) {
+      storagePath = null;
+
       return NextResponse.json(
-        { error: "Aucun fichier PDF reçu." },
-        { status: 400 }
+        { error: "Chemin du fichier invalide ou non autorisé." },
+        { status: 403 }
       );
     }
 
-    if (
-      !fichier.name?.toLowerCase().endsWith(".pdf") ||
-      fichier.type !== "application/pdf"
-    ) {
+    if (!fileName.toLowerCase().endsWith(".pdf")) {
       return NextResponse.json(
-        { error: "Le fichier doit être un PDF valide." },
+        { error: "Le fichier doit être un PDF." },
         { status: 400 }
-      );
-    }
-
-    if (fichier.size > 4 * 1024 * 1024) {
-      return NextResponse.json(
-        { error: "PDF trop volumineux. Utilise un fichier de moins de 4 Mo." },
-        { status: 413 }
       );
     }
 
@@ -233,6 +219,46 @@ export async function POST(request) {
         { status: 400 }
       );
     }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+
+    if (!apiKey || !apiKey.trim()) {
+      return NextResponse.json(
+        { error: "Clé Gemini absente du serveur. Vérifie GEMINI_API_KEY sur Vercel." },
+        { status: 500 }
+      );
+    }
+
+    // Récupération du PDF temporaire depuis Supabase
+    const { data: fichier, error: downloadError } = await supabase.storage
+      .from("ia-temp")
+      .download(storagePath);
+
+    if (downloadError || !fichier) {
+      throw new Error(
+        "Impossible de récupérer le PDF temporaire : " +
+        (downloadError?.message || "fichier introuvable.")
+      );
+    }
+
+    if (fichier.size > MAX_PDF_SIZE) {
+      return NextResponse.json(
+        { error: "PDF trop volumineux. La limite est de 50 Mo." },
+        { status: 413 }
+      );
+    }
+
+    if (fichier.size === 0) {
+      return NextResponse.json(
+        { error: "Le PDF est vide." },
+        { status: 400 }
+      );
+    }
+
+    // Conversion du PDF en Base64 pour Gemini
+    const base64 = Buffer.from(
+      await fichier.arrayBuffer()
+    ).toString("base64");
 
     const prompt = action === "chat"
       ? `Tu es le professeur particulier de médecine de l'étudiant. Tu es pédagogue, rigoureux, patient et capable d'expliquer les notions à un étudiant de deuxième année.
@@ -265,11 +291,7 @@ QUESTION DE L'ÉTUDIANT :
 ${question}`
       : PROMPTS[action];
 
-    const base64 = Buffer.from(
-      await fichier.arrayBuffer()
-    ).toString("base64");
-
-    const body = {
+    const requestBody = {
       contents: [{
         parts: [
           { text: prompt },
@@ -288,7 +310,7 @@ ${question}`
     };
 
     if (action === "chat") {
-      body.tools = [{ googleSearch: {} }];
+      requestBody.tools = [{ googleSearch: {} }];
     }
 
     let lastError = null;
@@ -306,7 +328,7 @@ ${question}`
               "Content-Type": "application/json",
               "x-goog-api-key": apiKey
             },
-            body: JSON.stringify(body),
+            body: JSON.stringify(requestBody),
             signal: controller.signal
           }
         );
@@ -369,5 +391,20 @@ ${question}`
       { error: "Erreur interne : " + error.message },
       { status: 500 }
     );
+
+  } finally {
+    // Suppression automatique du PDF temporaire
+    if (supabase && storagePath) {
+      const { error: deleteError } = await supabase.storage
+        .from("ia-temp")
+        .remove([storagePath]);
+
+      if (deleteError) {
+        console.error(
+          "Erreur de suppression du PDF temporaire :",
+          deleteError.message
+        );
+      }
+    }
   }
-}
+             }
