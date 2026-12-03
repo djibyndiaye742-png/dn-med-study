@@ -1305,9 +1305,6 @@ alert("Impossible de télécharger ce document. Réessaie.");
 
   /* ASSISTANT IA */
 
-  
-
-
   async function lancerIA(e) {
     e.preventDefault();
     if (!user) {
@@ -1400,6 +1397,7 @@ const response = await fetch("/api/ia", {
       setBusy(false);
     }
   }
+
   /* HISTORIQUE ET COPIE */
 
   function ouvrirResultat(item) {
@@ -4377,4 +4375,4 @@ onChange={e => {
 
     </main>
   );
-}
+    }
