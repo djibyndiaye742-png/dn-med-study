@@ -1306,96 +1306,121 @@ alert("Impossible de télécharger ce document. Réessaie.");
   /* ASSISTANT IA */
 
   async function lancerIA(e) {
-    e.preventDefault();
-    if (!user) {
-  alert("Connecte-toi ou crée un compte pour utiliser l'Assistant IA.");
-  window.location.href = "/connexion";
-  return;
+  e.preventDefault();
+
+  if (!user) {
+    alert("Connecte-toi ou crée un compte pour utiliser l'Assistant IA.");
+    window.location.href = "/connexion";
+    return;
+  }
+
+  if (!aiFile) {
+    return alert("Sélectionne un fichier PDF.");
+  }
+
+  const LIMITE_PDF = 50 * 1024 * 1024;
+
+  if (aiFile.size > LIMITE_PDF) {
+    return alert("Le PDF ne doit pas dépasser 50 Mo.");
+  }
+
+  if (aiFile.type !== "application/pdf") {
+    return alert("Le fichier doit être un PDF.");
+  }
+
+  setBusy(true);
+  setAiResult("");
+  setAiSources([]);
+
+  let storagePath = null;
+
+  try {
+    const {
+      data: { session },
+      error: sessionError
+    } = await supabase.auth.getSession();
+
+    if (sessionError || !session?.access_token) {
+      throw new Error("Connecte-toi pour utiliser l'Assistant IA.");
     }
 
-    if (!aiFile) {
-      return alert("Sélectionne un fichier PDF.");
+    storagePath = `${user.id}/${crypto.randomUUID()}.pdf`;
+
+    const { error: uploadError } = await supabase.storage
+      .from("ia-temp")
+      .upload(storagePath, aiFile, {
+        contentType: "application/pdf",
+        upsert: false
+      });
+
+    if (uploadError) {
+      throw new Error("Erreur d'envoi du PDF : " + uploadError.message);
     }
 
-    setBusy(true);
-    setAiResult("");
-    setAiSources([]);
+    const response = await fetch("/api/ia", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        storagePath,
+        fileName: aiFile.name,
+        action: aiAction,
+        question: aiQuestion.trim()
+      })
+    });
 
-    try {
-      const formData = new FormData();
+    const data = await response.json();
 
-      formData.append("fichier", aiFile);
-      formData.append("action", aiAction);
-
-      if (aiQuestion.trim()) {
-        formData.append("question", aiQuestion.trim());
-      }
-
-      const {
-  data: { session },
-  error: sessionError
-} = await supabase.auth.getSession();
-
-if (sessionError || !session?.access_token) {
-  alert("Connecte-toi pour utiliser l'Assistant IA.");
-  window.location.href = "/connexion";
-  return;
-}
-
-const response = await fetch("/api/ia", {
-  method: "POST",
-  headers: {
-    Authorization: `Bearer ${session.access_token}`
-  },
-  body: formData
-});
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data.error || "Erreur pendant l'analyse."
-        );
-      }
-
-      const result =
-        data.resultat ||
-        data.result ||
-        data.reponse ||
-        data.text ||
-        data.contenu ||
-        JSON.stringify(data);
-
-      setAiResult(result);
-      setAiResultAction(aiAction);
-      setAiSources(Array.isArray(data.sources) ? data.sources : []);
-
-      if (user?.id) {
-        const { error } = await supabase
-          .from("resultats")
-          .insert({
-            user_id: user.id,
-            titre: aiFile.name,
-            type: aiAction,
-            resultat: result
-          });
-
-        if (error) throw error;
-
-        await chargerDonnees();
-      }
-
-    } catch (error) {
-      console.error(error);
-
-      alert(
-        error.message ||
-        "Erreur pendant la préparation du contenu."
-      );
-
-    } finally {
-      setBusy(false);
+    if (!response.ok) {
+      throw new Error(data.error || "Erreur pendant l'analyse.");
     }
+
+    const result =
+      data.resultat ||
+      data.result ||
+      data.reponse ||
+      data.text ||
+      data.contenu ||
+      JSON.stringify(data);
+
+    setAiResult(result);
+    setAiResultAction(aiAction);
+    setAiSources(Array.isArray(data.sources) ? data.sources : []);
+
+    if (user?.id) {
+      const { error } = await supabase
+        .from("resultats")
+        .insert({
+          user_id: user.id,
+          titre: aiFile.name,
+          type: aiAction,
+          resultat: result
+        });
+
+      if (error) throw error;
+
+      await chargerDonnees();
+    }
+
+  } catch (error) {
+    console.error(error);
+    alert(error.message || "Erreur pendant la préparation du contenu.");
+
+  } finally {
+    if (storagePath) {
+      const { error } = await supabase.storage
+        .from("ia-temp")
+        .remove([storagePath]);
+
+      if (error) {
+        console.error("Erreur de suppression du PDF temporaire :", error);
+      }
+    }
+
+    setBusy(false);
+  }
   }
 
   /* HISTORIQUE ET COPIE */
