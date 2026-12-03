@@ -213,9 +213,9 @@ export async function POST(request) {
       );
     }
 
-    if (fichier.size > 4 * 1024 * 1024) {
+    if (fichier.size > 50 * 1024 * 1024) {
       return NextResponse.json(
-        { error: "PDF trop volumineux. Utilise un fichier de moins de 4 Mo." },
+        { error: "PDF trop volumineux. Utilise un fichier de moins de 50 Mo." },
         { status: 413 }
       );
     }
