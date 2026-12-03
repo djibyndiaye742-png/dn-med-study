@@ -1,105 +1,373 @@
-import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { firebaseAdminAuth } from "../../../lib/firebase-admin";
-
+import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
+const MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite"
+];
 
-const BUCKET = "cours-pdf";
-const ADMIN_EMAIL = "djibyndiaye742@gmail.com";
+const PROMPTS = {
+  resume: `Tu es un professeur de médecine universitaire expérimenté.
+Analyse attentivement le PDF et produis une fiche de cours claire, fidèle et pédagogique.
+Organise le résultat avec des titres et sous-titres :
+1. Objectifs et idée générale
+2. Définitions importantes
+3. Explication des mécanismes, étape par étape
+4. Classifications et tableaux comparatifs si utiles
+5. Exemples pour comprendre
+6. Points essentiels à mémoriser
+7. Pièges et notions importantes pour les examens.
+Le PDF reste la référence du programme. Tu peux reformuler pour rendre le cours compréhensible, mais ne déforme pas ses informations. Si tu ajoutes une précision médicale extérieure indispensable à la compréhension, indique clairement « Complément pédagogique ».
+Présente les formules lisiblement et explique chaque symbole. N'invente pas de données.`,
 
+  qcm: `Tu es un enseignant de médecine universitaire et un concepteur de QCM exigeant.
+
+À partir du PDF fourni, crée EXACTEMENT 25 QCM de niveau deuxième année de médecine.
+
+RÉPARTITION OBLIGATOIRE :
+
+PARTIE 1 : 15 QCM D'ÉLECTION
+- Exactement 15 questions.
+- Chaque question comporte 4 propositions A, B, C et D.
+- Une seule proposition est correcte.
+- Le type technique doit être "single".
+- La catégorie doit être "election".
+- Les questions évaluent les connaissances et la compréhension du cours.
+
+PARTIE 2 : 5 QCM DE GROUPAGE
+- Exactement 5 questions.
+- Chaque question comporte 4 propositions A, B, C et D.
+- Une ou plusieurs propositions peuvent être correctes.
+- Le type technique doit être "multiple".
+- La catégorie doit être "groupage".
+- Les propositions doivent être indépendantes et précises.
+
+PARTIE 3 : 5 QCM DE CENSURE
+- Exactement 5 questions.
+- Chaque question comporte 4 propositions A, B, C et D.
+- Une seule proposition est fausse.
+- La question doit demander clairement d'identifier la proposition fausse.
+- Le type technique doit être "single".
+- La catégorie doit être "censure".
+- La réponse correcte doit correspondre à la lettre de la proposition fausse.
+
+RÈGLES IMPORTANTES :
+1. Respecte strictement les quantités : 15 élections, 5 groupages et 5 censures.
+2. Ne remplace jamais un type de QCM par un autre.
+3. Chaque question comporte exactement quatre propositions.
+4. Les propositions doivent être plausibles, précises et non ambiguës.
+5. Évite les répétitions et les questions presque identiques.
+6. Les questions doivent être basées prioritairement sur le PDF.
+7. N'invente aucune information médicale.
+8. Pour chaque question, fournis les lettres exactes des réponses correctes et une explication pédagogique.
+9. Pour les censures, l'unique lettre dans correctAnswers doit désigner la proposition fausse.
+10. Pour les groupages, correctAnswers peut contenir une ou plusieurs lettres.
+
+FORMAT DE RÉPONSE OBLIGATOIRE :
+
+Réponds UNIQUEMENT avec un objet JSON valide, sans Markdown, sans bloc de code et sans texte avant ou après.
+
+Structure exacte :
+
+{
+  "title": "Examen QCM - Titre du cours",
+  "questions": [
+    {
+      "id": 1,
+      "category": "election",
+      "type": "single",
+      "question": "Énoncé de la question",
+      "options": {
+        "A": "Proposition A",
+        "B": "Proposition B",
+        "C": "Proposition C",
+        "D": "Proposition D"
+      },
+      "correctAnswers": ["A"],
+      "explanation": "Explication pédagogique."
+    },
+    {
+      "id": 16,
+      "category": "groupage",
+      "type": "multiple",
+      "question": "Énoncé de la question",
+      "options": {
+        "A": "Proposition A",
+        "B": "Proposition B",
+        "C": "Proposition C",
+        "D": "Proposition D"
+      },
+      "correctAnswers": ["A", "C"],
+      "explanation": "Explication pédagogique."
+    },
+    {
+      "id": 21,
+      "category": "censure",
+      "type": "single",
+      "question": "Laquelle de ces propositions est fausse ?",
+      "options": {
+        "A": "Proposition A",
+        "B": "Proposition B",
+        "C": "Proposition C",
+        "D": "Proposition D"
+      },
+      "correctAnswers": ["B"],
+      "explanation": "Explication indiquant pourquoi B est fausse."
+    }
+  ]
+}
+
+Le JSON final doit contenir les 25 questions complètes, et non uniquement les trois exemples de structure.
+Les identifiants doivent aller de 1 à 25.
+Respecte cet ordre : questions 1 à 15 élections, questions 16 à 20 groupages, questions 21 à 25 censures.
+Ne fournis aucun texte en dehors du JSON.`,
+
+  flashcards: `Crée 20 flashcards médicales à partir du PDF.
+Chaque carte contient une question précise et une réponse claire.
+Privilégie les définitions, mécanismes, classifications et notions essentielles.
+Explique les notions suffisamment pour faciliter la mémorisation.
+Le PDF reste la référence : ne contredis pas son contenu. Si tu ajoutes un complément indispensable, signale-le comme « Complément pédagogique ».`,
+
+  chat: null
+};
+
+function extraireSources(candidate) {
+  const chunks = candidate?.groundingMetadata?.groundingChunks || [];
+
+  const sources = chunks
+    .map(chunk => chunk.web)
+    .filter(web => web?.uri)
+    .map(web => ({
+      title: web.title || web.uri,
+      uri: web.uri
+    }));
+
+  return [...new Map(sources.map(source => [source.uri, source])).values()];
+}
 
 export async function POST(request) {
-try {
-const authorization = request.headers.get("authorization");
+  try {
+    const authHeader = request.headers.get("authorization");
+    const token = authHeader?.replace(/^Bearer\s+/i, "");
 
+    if (!token) {
+      return NextResponse.json(
+        { error: "Connecte-toi pour utiliser l'Assistant IA." },
+        { status: 401 }
+      );
+    }
 
-if (!authorization || !authorization.startsWith("Bearer ")) {
-  return NextResponse.json(
-    { error: "Connexion requise." },
-    { status: 401 }
-  );
-}
+    const supabaseAuth = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+      {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false
+        }
+      }
+    );
 
-const token = authorization.substring(7);
-const user = await firebaseAdminAuth.verifyIdToken(token);
+    const { data: authData, error: authError } =
+      await supabaseAuth.auth.getUser(token);
 
-if (!user.email || user.email.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
-  return NextResponse.json(
-    { error: "Accès réservé à l'administrateur." },
-    { status: 403 }
-  );
-}
+    if (authError || !authData.user) {
+      return NextResponse.json(
+        { error: "Session invalide. Connecte-toi à nouveau." },
+        { status: 401 }
+      );
+    }
 
-const body = await request.json();
-const { fileName, contentType, fileSize } = body;
+    const apiKey = process.env.GEMINI_API_KEY;
 
-if (
-  typeof fileName !== "string" ||
-  !fileName.trim() ||
-  contentType !== "application/pdf" ||
-  !Number.isFinite(fileSize) ||
-  fileSize <= 0 ||
-  fileSize > 50 * 1024 * 1024
-) {
-  return NextResponse.json(
-    { error: "Fichier PDF invalide ou trop volumineux." },
-    { status: 400 }
-  );
-}
+    if (!apiKey || !apiKey.trim()) {
+      return NextResponse.json(
+        { error: "Clé Gemini absente du serveur. Vérifie GEMINI_API_KEY sur Vercel." },
+        { status: 500 }
+      );
+    }
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseSecret = process.env.SUPABASE_SECRET_KEY;
+    const formData = await request.formData();
+    const fichier = formData.get("fichier");
+    const actionRecue = formData.get("action");
+    const action = actionRecue === "question" ? "chat" : actionRecue;
+    const question = String(formData.get("question") || "");
 
-if (!supabaseUrl || !supabaseSecret) {
-  throw new Error("Configuration Supabase manquante.");
-}
+    if (!fichier || typeof fichier.arrayBuffer !== "function") {
+      return NextResponse.json(
+        { error: "Aucun fichier PDF reçu." },
+        { status: 400 }
+      );
+    }
 
-const supabase = createClient(supabaseUrl, supabaseSecret);
+    if (
+      !fichier.name?.toLowerCase().endsWith(".pdf") ||
+      fichier.type !== "application/pdf"
+    ) {
+      return NextResponse.json(
+        { error: "Le fichier doit être un PDF valide." },
+        { status: 400 }
+      );
+    }
 
-const safeName = fileName
-  .normalize("NFKD")
-  .replace(/[\u0300-\u036f]/g, "")
-  .replace(/[^a-zA-Z0-9._-]/g, "_")
-  .slice(-120);
+    if (fichier.size > 4 * 1024 * 1024) {
+      return NextResponse.json(
+        { error: "PDF trop volumineux. Utilise un fichier de moins de 4 Mo." },
+        { status: 413 }
+      );
+    }
 
-const path = `cours/${Date.now()}_${crypto.randomUUID()}_${safeName}`;
+    if (!["resume", "qcm", "flashcards", "chat"].includes(action)) {
+      return NextResponse.json(
+        { error: "Action inconnue." },
+        { status: 400 }
+      );
+    }
 
-const { data, error } = await supabase.storage
-  .from(BUCKET)
-  .createSignedUploadUrl(path);
+    if (action === "chat" && !question.trim()) {
+      return NextResponse.json(
+        { error: "Écris une question avant de continuer." },
+        { status: 400 }
+      );
+    }
 
-if (error) {
-  console.error("Supabase:", error.message);
-  return NextResponse.json(
-    { error: "Impossible de préparer le transfert." },
-    { status: 500 }
-  );
-}
+    const prompt = action === "chat"
+      ? `Tu es le professeur particulier de médecine de l'étudiant. Tu es pédagogue, rigoureux, patient et capable d'expliquer les notions à un étudiant de deuxième année.
 
-return NextResponse.json({
-  success: true,
-  path,
-  token: data.token,
-  bucket: BUCKET
-});
+DOCUMENT DE RÉFÉRENCE :
+Lis le PDF fourni et identifie le thème, les notions et le niveau du cours.
 
+TA MISSION :
+Réponds à la question de l'étudiant en prenant le cours comme point de départ, mais ne te limite jamais à recopier les diapositives.
+Mobilise tes connaissances médicales fiables pour expliquer les notions, les mécanismes physiologiques ou pathologiques, les liens entre les concepts et les exemples utiles.
+Si le cours mentionne une notion sans l'expliquer suffisamment, développe-la avec tes connaissances.
+Si la question porte sur un élément qui n'est pas développé dans le cours, explique-le quand même s'il est médicalement pertinent, puis précise brièvement qu'il s'agit d'un complément au cours.
+Tu peux utiliser Google Search lorsque cela améliore réellement la réponse : pour vérifier une recommandation actuelle, une donnée récente, une définition spécialisée ou un point médical qui mérite des sources. Privilégie les sources institutionnelles et scientifiques fiables (OMS, ministères de la Santé, sociétés savantes, recommandations officielles, publications scientifiques). N'effectue pas de recherche inutile pour les notions fondamentales bien établies.
+Distingue clairement :
+- « Dans le cours » : ce que le document enseigne.
+- « Pour comprendre » : tes explications et connaissances pédagogiques.
+- « Complément » : les informations utiles ajoutées au-delà du cours.
+Ne présente jamais une hypothèse comme un fait. En cas de controverse ou d'incertitude, dis-le.
+Ne donne pas de conseil de diagnostic ou de traitement personnalisé à un patient réel.
 
+PRÉSENTATION ATTENDUE :
+Utilise un titre clair, des sous-titres, des paragraphes courts, des listes et des tableaux lorsque cela aide.
+Explique les mécanismes étape par étape avec des liens logiques.
+Définis les termes difficiles dès leur apparition.
+Donne au moins un exemple concret ou une analogie simple lorsque c'est pertinent.
+Termine par « À retenir » avec les idées essentielles.
+Évite les réponses superficielles, les répétitions et les longues citations du PDF.
 
-} catch (error) {
-console.error("API upload-pdf:", error);
+QUESTION DE L'ÉTUDIANT :
+${question}`
+      : PROMPTS[action];
 
+    const base64 = Buffer.from(
+      await fichier.arrayBuffer()
+    ).toString("base64");
 
-return NextResponse.json(
-  { error: "Erreur lors de la préparation du transfert PDF." },
-  { status: 500 }
-);
+    const body = {
+      contents: [{
+        parts: [
+          { text: prompt },
+          {
+            inlineData: {
+              mimeType: "application/pdf",
+              data: base64
+            }
+          }
+        ]
+      }],
+      generationConfig: {
+        temperature: action === "chat" ? 0.65 : action === "qcm" ? 0.35 : 0.4,
+        maxOutputTokens: 8192
+      }
+    };
 
+    if (action === "chat") {
+      body.tools = [{ googleSearch: {} }];
+    }
 
+    let lastError = null;
 
-}
-}
+    for (const model of MODELS) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 55000);
 
+      try {
+        const response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": apiKey
+            },
+            body: JSON.stringify(body),
+            signal: controller.signal
+          }
+        );
 
+        const data = await response.json();
+
+        if (response.ok) {
+          const candidate = data.candidates?.[0];
+
+          const resultat = candidate?.content?.parts
+            ?.map(part => part.text || "")
+            .join("\n")
+            .trim();
+
+          if (!resultat) {
+            return NextResponse.json(
+              { error: "Le modèle n'a retourné aucun texte. Réessaie." },
+              { status: 502 }
+            );
+          }
+
+          return NextResponse.json({
+            resultat,
+            model,
+            sources: action === "chat" ? extraireSources(candidate) : []
+          });
+        }
+
+        lastError = data.error?.message || "Erreur Gemini.";
+
+        if (![429, 500, 503].includes(response.status)) {
+          return NextResponse.json(
+            { error: lastError, code: response.status },
+            { status: response.status }
+          );
+        }
+
+      } catch (error) {
+        lastError = error.name === "AbortError"
+          ? "Le modèle met trop de temps à répondre."
+          : error.message;
+
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    return NextResponse.json(
+      {
+        error: "Les modèles Gemini sont momentanément indisponibles. Réessaie dans quelques minutes.",
+        details: lastError
+      },
+      { status: 503 }
+    );
+
+  } catch (error) {
+    console.error("Erreur moteur IA :", error);
+
+    return NextResponse.json(
+      { error: "Erreur interne : " + error.message },
+      { status: 500 }
+    );
+  }
+            }
