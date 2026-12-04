@@ -1850,7 +1850,7 @@ alert("Impossible de télécharger ce document. Réessaie.");
     }
 
     if (!aiFile) {
-      return alert("Sélectionne un fichier PDF.");
+      return alert("Sélectionne un document.");
     }
 
     setBusy(true);
@@ -3026,8 +3026,8 @@ const response = await fetch("/api/ia", {
 
                       <strong>
                         {aiFile
-                          ? aiFile.name
-                          : "Importer ton cours PDF"}
+                      ? aiFile.name
+                     : "Importer un cours ou document"}
                       </strong>
 
                       <span>
