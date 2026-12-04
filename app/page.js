@@ -3031,12 +3031,12 @@ const response = await fetch("/api/ia", {
                       </strong>
 
                       <span>
-                        Clique ici pour sélectionner un fichier.
+                      Formats acceptés : PDF, PPT, PPTX, DOC, DOCX et TXT.
                       </span>
 
                       <input
-                        type="file"
-                        accept="application/pdf,.pdf"
+                      type="file"
+                      accept=".pdf,.ppt,.pptx,.doc,.docx,.txt,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
                         hidden
                         onChange={e => {
                           setAiFile(e.target.files?.[0] || null);
