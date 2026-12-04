@@ -10,6 +10,10 @@
   "dependencies": {
   "@extend-ai/react-pptx": "^0.6.0",
   "@supabase/supabase-js": "^2.81.1",
+  "@mdgate/doc": "^0.6.25",
+  "@mdgate/docx": "^0.6.25",
+  "@mdgate/ppt": "^0.6.25",
+  "@mdgate/pptx": "^0.6.25"
   "firebase": "^12.5.0",
   "firebase-admin": "^13.5.0",
   "lucide-react": "^0.468.0",
