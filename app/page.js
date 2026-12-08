@@ -5162,6 +5162,69 @@ onChange={e => {
           .specialty-main h3 { font-size:12px !important; }
           .specialty-main p { font-size:9px !important; }
         }
+
+        /* Cartes immersives : l’illustration occupe toute la surface */
+        .specialty-card {
+          position:relative;
+          min-height:270px;
+          border:0;
+          border-radius:22px;
+          overflow:hidden;
+          background:linear-gradient(145deg,#DCEBFA,#AFC8E5);
+          box-shadow:0 12px 28px rgba(23,43,67,.13);
+        }
+        .specialty-main {
+          position:relative;
+          z-index:1;
+          width:100%;
+          min-height:270px;
+          padding:18px !important;
+          justify-content:flex-end;
+          background:linear-gradient(180deg,rgba(9,28,49,.02) 20%,rgba(9,28,49,.12) 48%,rgba(9,28,49,.88) 100%);
+          color:#fff;
+        }
+        .specialty-art {
+          position:absolute;
+          inset:0;
+          width:100%;
+          height:100%;
+          margin:0;
+          border-radius:0;
+          display:grid;
+          place-items:center;
+          background:linear-gradient(145deg,#E6F1FF,#B8D3F2);
+        }
+        .specialty-emoji {
+          position:absolute;
+          z-index:1;
+          top:50%;
+          left:50%;
+          transform:translate(-50%,-58%);
+          font-size:clamp(92px,19vw,150px);
+          line-height:1;
+          filter:drop-shadow(0 12px 14px rgba(10,35,60,.22));
+        }
+        .specialty-orbit { width:72%; height:72%; border:1px solid rgba(255,255,255,.48); box-shadow:0 0 0 18px rgba(255,255,255,.10),0 0 0 38px rgba(255,255,255,.07); }
+        .specialty-label { position:relative; z-index:2; color:rgba(255,255,255,.82); font-size:9px; letter-spacing:1.3px; }
+        .specialty-main h3 { position:relative; z-index:2; margin:6px 0 !important; color:#fff !important; font-size:15px !important; line-height:1.25; text-shadow:0 2px 8px rgba(0,0,0,.25); }
+        .specialty-main p { position:relative; z-index:2; color:rgba(255,255,255,.82) !important; font-size:10px !important; margin:0 0 8px !important; }
+        .specialty-main .specialty-semester { position:relative; z-index:2; background:rgba(255,255,255,.19); color:#fff; border:1px solid rgba(255,255,255,.28); backdrop-filter:blur(8px); }
+        .specialty-footer { position:absolute; z-index:3; left:0; right:0; bottom:0; margin:0; padding:10px 14px; border:0; color:#fff; background:rgba(8,27,46,.28); backdrop-filter:blur(9px); }
+        .specialty-arrow { color:#17365D; background:#fff; }
+        .specialty-card[data-theme="cardio"] .specialty-art,.specialty-card[data-theme="hemato"] .specialty-art { background:linear-gradient(145deg,#F8B8C1,#B93F61); }
+        .specialty-card[data-theme="neuro"] .specialty-art { background:linear-gradient(145deg,#D4C8FF,#6652A7); }
+        .specialty-card[data-theme="parasito"] .specialty-art,.specialty-card[data-theme="microbio"] .specialty-art { background:linear-gradient(145deg,#C9F0D9,#398A68); }
+        .specialty-card[data-theme="pharmaco"] .specialty-art { background:linear-gradient(145deg,#C9E4FF,#477BB8); }
+        .specialty-card[data-theme="respiratoire"] .specialty-art,.specialty-card[data-theme="physio"] .specialty-art { background:linear-gradient(145deg,#BDEBF0,#287F91); }
+        .specialty-card[data-theme="biochimie"] .specialty-art,.specialty-card[data-theme="genetique"] .specialty-art { background:linear-gradient(145deg,#FFE3AD,#B77A2C); }
+        .specialty-card[data-theme="odontologie"] .specialty-art { background:linear-gradient(145deg,#CDEBFA,#397EA5); }
+        .dark-mode .specialty-card { background:#172536; }
+        @media (max-width:600px) {
+          .specialty-card,.specialty-main { min-height:245px; }
+          .specialty-main { padding:14px !important; }
+          .specialty-emoji { font-size:clamp(86px,23vw,124px); }
+          .specialty-main h3 { font-size:13px !important; }
+        }
         `}</style>
 
       {pdfOuvert && (
