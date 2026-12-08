@@ -5087,7 +5087,6 @@ onChange={e => {
         .field input, .field textarea {
           scroll-margin-bottom: 120px;
         }
-            `}
         /* Identités visuelles distinctes : années, semestres et matières */
         .year-card {
           min-height: 205px;
@@ -5163,7 +5162,7 @@ onChange={e => {
           .specialty-main h3 { font-size:12px !important; }
           .specialty-main p { font-size:9px !important; }
         }
-</style>
+        `}</style>
 
       {pdfOuvert && (
         /\.(pptx?)$/i.test(pdfOuvert.split(/[?#]/)[0]) ? (
