@@ -284,31 +284,567 @@ function parseQCMResult(content) {
 
 
 function StudyResult({ content, kind }) {
-  const lines = String(content || '').replace(/\r/g, '').split('\n');
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [flipped, setFlipped] = useState(false);
+  const [ratings, setRatings] = useState({});
+  const [filter, setFilter] = useState("all");
+
+  const flashcards = useMemo(() => {
+    if (kind !== "flashcards") return [];
+
+    const lines = String(content || "")
+      .replace(/\r/g, "")
+      .split("\n");
+
+    const cards = [];
+    let current = null;
+    let currentField = "";
+
+    function saveCard() {
+      if (current?.question && current?.answer) {
+        cards.push({
+          id: cards.length,
+          question: current.question.trim(),
+          answer: current.answer.trim()
+        });
+      }
+    }
+
+    lines.forEach(raw => {
+      let line = raw.trim();
+      if (!line) return;
+
+      line = line.replace(/^[-*•]\s*/, "");
+      line = line.replace(/^\d+[.)]\s*/, "");
+
+      const questionMatch = line.match(
+        /^(?:\*\*)?(?:Question|Q)\s*[:：-]\s*(.*?)(?:\*\*)?$/i
+      );
+
+      const answerMatch = line.match(
+        /^(?:\*\*)?(?:Réponse|Reponse|Answer|R)\s*[:：-]\s*(.*?)(?:\*\*)?$/i
+      );
+
+      if (questionMatch) {
+        saveCard();
+
+        current = {
+          question: questionMatch[1].replace(/\*\*/g, ""),
+          answer: ""
+        };
+
+        currentField = "question";
+        return;
+      }
+
+      if (answerMatch && current) {
+        current.answer = answerMatch[1].replace(/\*\*/g, "");
+        currentField = "answer";
+        return;
+      }
+
+      if (current && currentField) {
+        const cleanLine = line.replace(/\*\*/g, "");
+
+        current[currentField] +=
+          (current[currentField] ? " " : "") + cleanLine;
+      }
+    });
+
+    saveCard();
+
+    return cards;
+  }, [content, kind]);
+
+  const visibleCards = useMemo(() => {
+    return flashcards.filter(card => {
+      if (filter === "all") return true;
+      return ratings[card.id] === filter;
+    });
+  }, [flashcards, ratings, filter]);
+
+  const currentCard = visibleCards[currentIndex];
+
+  function changeFilter(value) {
+    setFilter(value);
+    setCurrentIndex(0);
+    setFlipped(false);
+  }
+
+  function nextCard() {
+    setCurrentIndex(index =>
+      Math.min(index + 1, visibleCards.length - 1)
+    );
+    setFlipped(false);
+  }
+
+  function previousCard() {
+    setCurrentIndex(index => Math.max(index - 1, 0));
+    setFlipped(false);
+  }
+
+  function rateCard(value) {
+    if (!currentCard) return;
+
+    setRatings(previous => ({
+      ...previous,
+      [currentCard.id]: value
+    }));
+
+    setFlipped(false);
+
+    if (currentIndex < visibleCards.length - 1) {
+      setCurrentIndex(index => index + 1);
+    }
+  }
+
+  if (kind === "flashcards" && flashcards.length > 0) {
+    const total = visibleCards.length;
+    const progress = total
+      ? Math.round(((currentIndex + 1) / total) * 100)
+      : 0;
+
+    const difficultCount = flashcards.filter(
+      card => ratings[card.id] === "difficult"
+    ).length;
+
+    const reviewCount = flashcards.filter(
+      card => ratings[card.id] === "review"
+    ).length;
+
+    const acquiredCount = flashcards.filter(
+      card => ratings[card.id] === "acquired"
+    ).length;
+
+    return (
+      <article className="study-result study-flashcards">
+
+        <div className="study-result-label">
+          CARTES DE MÉMORISATION
+        </div>
+
+        <div style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 12,
+          margin: "18px 0"
+        }}>
+          <div>
+            <h3 style={{
+              margin: 0,
+              fontSize: 19,
+              color: "#17365D"
+            }}>
+              Révision active
+            </h3>
+
+            <p style={{
+              margin: "5px 0 0",
+              color: "#64748B",
+              fontSize: 12
+            }}>
+              {flashcards.length} cartes à mémoriser
+            </p>
+          </div>
+
+          <div style={{
+            background: "#EFF6FF",
+            color: "#2563EB",
+            padding: "9px 14px",
+            borderRadius: 10,
+            fontWeight: 800,
+            fontSize: 13
+          }}>
+            {acquiredCount}/{flashcards.length} acquises
+          </div>
+        </div>
+
+        <div style={{
+          display: "flex",
+          gap: 7,
+          flexWrap: "wrap",
+          marginBottom: 17
+        }}>
+          {[
+            ["all", "Toutes"],
+            ["review", `À revoir (${reviewCount})`],
+            ["difficult", `Difficiles (${difficultCount})`],
+            ["acquired", `Acquises (${acquiredCount})`]
+          ].map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => changeFilter(value)}
+              style={{
+                border: filter === value
+                  ? "1px solid #2563EB"
+                  : "1px solid #E2E8F0",
+                background: filter === value
+                  ? "#2563EB"
+                  : "#FFFFFF",
+                color: filter === value
+                  ? "#FFFFFF"
+                  : "#475569",
+                borderRadius: 20,
+                padding: "8px 13px",
+                fontSize: 11,
+                fontWeight: 700,
+                cursor: "pointer"
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {total === 0 ? (
+          <div style={{
+            padding: 30,
+            textAlign: "center",
+            background: "#F8FAFC",
+            borderRadius: 14,
+            color: "#64748B"
+          }}>
+            <p style={{ fontWeight: 700 }}>
+              Aucune carte dans cette catégorie.
+            </p>
+
+            <button
+              type="button"
+              onClick={() => changeFilter("all")}
+              style={{
+                border: 0,
+                background: "#2563EB",
+                color: "white",
+                padding: "10px 17px",
+                borderRadius: 9,
+                cursor: "pointer"
+              }}
+            >
+              Voir toutes les cartes
+            </button>
+          </div>
+        ) : (
+          <>
+            <div style={{
+              display: "flex",
+              justifyContent: "space-between",
+              fontSize: 12,
+              color: "#64748B",
+              marginBottom: 8
+            }}>
+              <strong>
+                Carte {currentIndex + 1} sur {total}
+              </strong>
+
+              <span>{progress}%</span>
+            </div>
+
+            <div style={{
+              height: 7,
+              background: "#E2E8F0",
+              borderRadius: 20,
+              overflow: "hidden",
+              marginBottom: 20
+            }}>
+              <div style={{
+                width: `${progress}%`,
+                height: "100%",
+                background: "linear-gradient(90deg,#2563EB,#06B6D4)",
+                borderRadius: 20,
+                transition: "width .25s ease"
+              }} />
+            </div>
+
+            <div
+              onClick={() => setFlipped(value => !value)}
+              style={{
+                minHeight: 245,
+                padding: "28px 22px",
+                borderRadius: 19,
+                border: "1px solid #DCE8F8",
+                background: flipped
+                  ? "linear-gradient(145deg,#EFF6FF,#F8FAFC)"
+                  : "linear-gradient(145deg,#FFFFFF,#F1F7FF)",
+                boxShadow: "0 8px 25px #19365A10",
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "center",
+                alignItems: "center",
+                textAlign: "center",
+                cursor: "pointer",
+                transition: "background .2s ease"
+              }}
+            >
+              <span style={{
+                fontSize: 10,
+                fontWeight: 900,
+                letterSpacing: 1.5,
+                color: flipped ? "#059669" : "#2563EB",
+                marginBottom: 20
+              }}>
+                {flipped ? "RÉPONSE" : "QUESTION"}
+              </span>
+
+              <div style={{
+                fontSize: 17,
+                lineHeight: 1.7,
+                fontWeight: 700,
+                color: "#1E293B",
+                whiteSpace: "pre-wrap"
+              }}>
+                {flipped
+                  ? currentCard.answer
+                  : currentCard.question}
+              </div>
+
+              <span style={{
+                marginTop: 25,
+                color: "#64748B",
+                fontSize: 11
+              }}>
+                Appuie sur la carte pour {flipped ? "revoir la question" : "révéler la réponse"}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setFlipped(value => !value)}
+              style={{
+                width: "100%",
+                marginTop: 13,
+                padding: 13,
+                border: 0,
+                borderRadius: 11,
+                background: "#EFF6FF",
+                color: "#2563EB",
+                fontWeight: 800,
+                cursor: "pointer"
+              }}
+            >
+              {flipped ? "Revoir la question" : "Afficher la réponse"}
+            </button>
+
+            {flipped && (
+              <div style={{ marginTop: 20 }}>
+                <p style={{
+                  textAlign: "center",
+                  fontSize: 12,
+                  fontWeight: 800,
+                  color: "#475569",
+                  marginBottom: 12
+                }}>
+                  Comment maîtrises-tu cette notion ?
+                </p>
+
+                <div style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                  gap: 8
+                }}>
+                  {[
+                    ["review", "À revoir", "#FFF7ED", "#C2410C"],
+                    ["difficult", "Difficile", "#FEF2F2", "#DC2626"],
+                    ["acquired", "Acquis", "#ECFDF5", "#059669"]
+                  ].map(([value, label, background, color]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => rateCard(value)}
+                      style={{
+                        padding: "12px 5px",
+                        border: `1px solid ${color}30`,
+                        borderRadius: 10,
+                        background,
+                        color,
+                        fontSize: 11,
+                        fontWeight: 800,
+                        cursor: "pointer"
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div style={{
+              display: "flex",
+              justifyContent: "space-between",
+              gap: 12,
+              marginTop: 22
+            }}>
+              <button
+                type="button"
+                onClick={previousCard}
+                disabled={currentIndex === 0}
+                style={{
+                  padding: "11px 17px",
+                  border: "1px solid #E2E8F0",
+                  borderRadius: 10,
+                  background: "#FFFFFF",
+                  color: "#475569",
+                  fontWeight: 700,
+                  cursor: currentIndex === 0 ? "not-allowed" : "pointer",
+                  opacity: currentIndex === 0 ? 0.4 : 1
+                }}
+              >
+                ← Précédente
+              </button>
+
+              <button
+                type="button"
+                onClick={nextCard}
+                disabled={currentIndex === total - 1}
+                style={{
+                  padding: "11px 17px",
+                  border: 0,
+                  borderRadius: 10,
+                  background: "#2563EB",
+                  color: "#FFFFFF",
+                  fontWeight: 700,
+                  cursor: currentIndex === total - 1 ? "not-allowed" : "pointer",
+                  opacity: currentIndex === total - 1 ? 0.4 : 1
+                }}
+              >
+                Suivante →
+              </button>
+            </div>
+          </>
+        )}
+      </article>
+    );
+  }
+
+  // Affichage habituel des résumés et explications.
+  const lines = String(content || "")
+    .replace(/\r/g, "")
+    .split("\n");
+
   const blocks = [];
   let paragraph = [];
   let list = [];
-  let listType = '';
-  const flushParagraph = () => { if (paragraph.length) { blocks.push({type:'p', text:paragraph.join(' ')}); paragraph=[]; } };
-  const flushList = () => { if (list.length) { blocks.push({type:listType, items:list}); list=[]; listType=''; } };
-  const inline = (value) => value.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part,i) => part.startsWith('**') && part.endsWith('**') ? <strong key={i}>{part.slice(2,-2)}</strong> : part.startsWith('`') && part.endsWith('`') ? <code key={i}>{part.slice(1,-1)}</code> : part);
-  lines.forEach((raw) => {
+  let listType = "";
+
+  const flushParagraph = () => {
+    if (paragraph.length) {
+      blocks.push({
+        type: "p",
+        text: paragraph.join(" ")
+      });
+      paragraph = [];
+    }
+  };
+
+  const flushList = () => {
+    if (list.length) {
+      blocks.push({
+        type: listType,
+        items: list
+      });
+
+      list = [];
+      listType = "";
+    }
+  };
+
+  const inline = value =>
+    value.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, i) =>
+      part.startsWith("**") && part.endsWith("**")
+        ? <strong key={i}>{part.slice(2, -2)}</strong>
+        : part.startsWith("`") && part.endsWith("`")
+          ? <code key={i}>{part.slice(1, -1)}</code>
+          : part
+    );
+
+  lines.forEach(raw => {
     const line = raw.trim();
-    if (!line) { flushParagraph(); flushList(); return; }
-    const heading = line.match(/^(#{1,3})\s+(.+)$/) || line.match(/^\*\*(.+)\*\*:?$/);
-    if (heading) { flushParagraph(); flushList(); blocks.push({type:'h', level:heading[2] ? heading[1].length : 2, text:heading[2] || heading[1]}); return; }
+
+    if (!line) {
+      flushParagraph();
+      flushList();
+      return;
+    }
+
+    const heading =
+      line.match(/^(#{1,3})\s+(.+)$/) ||
+      line.match(/^\*\*(.+)\*\*:?$/);
+
+    if (heading) {
+      flushParagraph();
+      flushList();
+
+      blocks.push({
+        type: "h",
+        level: heading[2] ? heading[1].length : 2,
+        text: heading[2] || heading[1]
+      });
+
+      return;
+    }
+
     const numbered = line.match(/^\d+[.)]\s+(.+)$/);
     const bullet = line.match(/^[-*•]\s+(.+)$/);
-    if (numbered || bullet) { flushParagraph(); const type=numbered?'ol':'ul'; if (list.length && listType!==type) flushList(); listType=type; list.push(numbered?numbered[1]:bullet[1]); return; }
-    flushList(); paragraph.push(line);
+
+    if (numbered || bullet) {
+      flushParagraph();
+
+      const type = numbered ? "ol" : "ul";
+
+      if (list.length && listType !== type) {
+        flushList();
+      }
+
+      listType = type;
+      list.push(numbered ? numbered[1] : bullet[1]);
+      return;
+    }
+
+    flushList();
+    paragraph.push(line);
   });
-  flushParagraph(); flushList();
-  const label = kind === 'resume' ? 'FICHE DE RÉVISION' : kind === 'flashcards' ? 'CARTES DE MÉMORISATION' : 'EXPLICATION PÉDAGOGIQUE';
-  return <article className={`study-result study-${kind || 'default'}`}>
-    <div className="study-result-label">{label}</div>
-    {blocks.map((block,i) => block.type==='h' ? (block.level===1 ? <h2 key={i}>{inline(block.text)}</h2> : <h3 key={i}>{inline(block.text)}</h3>) : block.type==='p' ? <p key={i}>{inline(block.text)}</p> : block.type==='ol' ? <ol key={i}>{block.items.map((item,j)=><li key={j}>{inline(item)}</li>)}</ol> : <ul key={i}>{block.items.map((item,j)=><li key={j}>{inline(item)}</li>)}</ul>)}
-  </article>;
-}
+
+  flushParagraph();
+  flushList();
+
+  const label =
+    kind === "resume"
+      ? "FICHE DE RÉVISION"
+      : kind === "flashcards"
+        ? "CARTES DE MÉMORISATION"
+        : "EXPLICATION PÉDAGOGIQUE";
+
+  return (
+    <article className={`study-result study-${kind || "default"}`}>
+      <div className="study-result-label">{label}</div>
+
+      {blocks.map((block, i) =>
+        block.type === "h" ? (
+          block.level === 1
+            ? <h2 key={i}>{inline(block.text)}</h2>
+            : <h3 key={i}>{inline(block.text)}</h3>
+        ) : block.type === "p" ? (
+          <p key={i}>{inline(block.text)}</p>
+        ) : block.type === "ol" ? (
+          <ol key={i}>
+            {block.items.map((item, j) => (
+              <li key={j}>{inline(item)}</li>
+            ))}
+          </ol>
+        ) : (
+          <ul key={i}>
+            {block.items.map((item, j) => (
+              <li key={j}>{inline(item)}</li>
+            ))}
+          </ul>
+        )
+      )}
+    </article>
+  );
+    }
 
 function QCMResult({ content }) {
   const quiz = useMemo(() => parseQCMResult(content), [content]);
@@ -1314,7 +1850,7 @@ alert("Impossible de télécharger ce document. Réessaie.");
     }
 
     if (!aiFile) {
-      return alert("Sélectionne un fichier PDF.");
+      return alert("Sélectionne un document.");
     }
 
     setBusy(true);
@@ -1952,7 +2488,7 @@ const response = await fetch("/api/ia", {
                 "Sixième année"
               ].map((year, index) => (
                 <button
-                  className="subject-card"
+                  className="subject-card year-card"
                   key={year}
                   onClick={() => {
                     setSelectedYear(index + 1);
@@ -1995,16 +2531,16 @@ const response = await fetch("/api/ia", {
 
                 return (
                   <button
-                    className="subject-card"
+                    className="subject-card semester-card"
                     key={semesterNumber}
                     onClick={() =>
                       setSelectedSemester(semesterNumber)
                     }
                   >
                     <IconTile
-                      icon={BookMarked}
-                      color="#2563EB"
-                      background="#EAF1FF"
+                      icon={Layers}
+                      color="#FFFFFF"
+                      background="rgba(255,255,255,0.16)"
                     />
 
                     <h3>Semestre {semesterNumber}</h3>
@@ -2175,7 +2711,7 @@ const response = await fetch("/api/ia", {
               description="Aucune leçon ne correspond à cette recherche."
             />
           ) : (
-            <div className="lesson-list">
+            <div className="lesson-list lesson-grid">
               {filteredCourses
                 .filter(course =>
                   course.matiere_id === selectedSubject.id ||
@@ -2490,17 +3026,17 @@ const response = await fetch("/api/ia", {
 
                       <strong>
                         {aiFile
-                          ? aiFile.name
-                          : "Importer ton cours PDF"}
+                      ? aiFile.name
+                     : "Importer un cours ou document"}
                       </strong>
 
                       <span>
-                        Clique ici pour sélectionner un fichier.
+                      Formats acceptés : PDF, PPT, PPTX, DOC, DOCX et TXT.
                       </span>
 
                       <input
-                        type="file"
-                        accept="application/pdf,.pdf"
+                      type="file"
+                      accept=".pdf,.ppt,.pptx,.doc,.docx,.txt,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
                         hidden
                         onChange={e => {
                           setAiFile(e.target.files?.[0] || null);
@@ -3611,6 +4147,153 @@ onChange={e => {
           transition: .2s;
         }
 
+        /* Cartes illustrées : années et semestres */
+        .year-card, .semester-card {
+          isolation: isolate;
+          overflow: hidden;
+          min-height: 190px;
+          border: 0;
+          border-radius: 20px;
+          padding: 22px;
+          color: #FFFFFF;
+          text-align: left;
+          box-shadow: 0 12px 28px rgba(15, 40, 65, .16);
+          cursor: pointer;
+        }
+
+        .year-card {
+          background: linear-gradient(145deg, #075B49 0%, #087B60 52%, #123E43 100%);
+        }
+
+        .semester-card {
+          background: linear-gradient(145deg, #174C83 0%, #087F8C 55%, #173B58 100%);
+        }
+
+        .year-card:nth-child(2) { background: linear-gradient(145deg,#5B3B85,#8A4E83 55%,#382C58); }
+        .year-card:nth-child(3) { background: linear-gradient(145deg,#8A5420,#B47A25 55%,#51391F); }
+        .year-card:nth-child(4) { background: linear-gradient(145deg,#145D70,#168D9B 55%,#173F5B); }
+        .year-card:nth-child(5) { background: linear-gradient(145deg,#783C53,#A94E65 55%,#492C4B); }
+        .year-card:nth-child(6) { background: linear-gradient(145deg,#365C39,#648B42 55%,#263F39); }
+
+        .semester-card:nth-child(2) {
+          background: linear-gradient(145deg,#70417D,#A44E83 55%,#452E60);
+        }
+
+        .year-card::before, .semester-card::before {
+          content: "";
+          position: absolute;
+          z-index: -1;
+          width: 170px;
+          height: 170px;
+          right: -38px;
+          top: 22px;
+          border: 1px solid rgba(255,255,255,.25);
+          border-radius: 50%;
+          box-shadow: 0 0 0 17px rgba(255,255,255,.045),
+                      0 0 0 36px rgba(255,255,255,.035);
+        }
+
+        .year-card::after, .semester-card::after {
+          content: "✦";
+          position: absolute;
+          right: 24px;
+          top: 23px;
+          color: rgba(255,255,255,.75);
+          font-size: 25px;
+        }
+
+        .year-card .icon-tile, .semester-card .icon-tile {
+          border: 1px solid rgba(255,255,255,.22);
+          border-radius: 14px;
+          backdrop-filter: blur(8px);
+        }
+
+        .year-card h3, .semester-card h3 {
+          position: relative;
+          z-index: 1;
+          margin: 25px 0 7px;
+          color: #FFFFFF;
+          font-size: 19px;
+          font-weight: 800;
+          text-shadow: 0 2px 8px rgba(0,0,0,.16);
+        }
+
+        .year-card p, .semester-card p {
+          position: relative;
+          z-index: 1;
+          margin: 0;
+          color: rgba(255,255,255,.82);
+          font-size: 12px;
+          font-weight: 600;
+        }
+
+        .year-card:hover, .semester-card:hover {
+          transform: translateY(-5px);
+          box-shadow: 0 18px 34px rgba(15,40,65,.23);
+        }
+
+        /* Matières et cours */
+        .subject-card {
+          border-radius: 18px;
+          box-shadow: 0 7px 20px rgba(23,43,67,.055);
+        }
+
+        .lesson-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 14px;
+        }
+
+        .lesson-grid .lesson-card {
+          position: relative;
+          min-width: 0;
+          min-height: 190px;
+          padding: 19px;
+          border: 1px solid #E5ECF3;
+          border-radius: 17px;
+          background: linear-gradient(145deg,#FFFFFF,#F5F9FC);
+          box-shadow: 0 7px 20px rgba(23,43,67,.06);
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 12px;
+          transition: transform .2s ease, box-shadow .2s ease;
+        }
+
+        .lesson-grid .lesson-card:hover {
+          transform: translateY(-3px);
+          box-shadow: 0 13px 26px rgba(23,43,67,.11);
+        }
+
+        .lesson-grid .lesson-info {
+          width: 100%;
+          flex: 1;
+        }
+
+        .lesson-grid .lesson-info h3 {
+          font-size: 14px;
+          line-height: 1.45;
+          color: #17365D;
+        }
+
+        .lesson-grid .lesson-info p {
+          font-size: 11px;
+          line-height: 1.5;
+          overflow-wrap: anywhere;
+        }
+
+        .lesson-grid .lesson-actions {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          width: 100%;
+        }
+
+        .lesson-grid .lesson-actions button {
+          flex: 1;
+          min-width: 0;
+        }
+
         .subject-main {
           display: block;
           width: 100%;
@@ -3868,6 +4551,11 @@ onChange={e => {
         .study-flashcards { border-top:3px solid #8B5CF6; }
         .study-resume { border-top:3px solid #2563EB; }
         .study-chat { border-top:3px solid #06B6D4; }
+        .dark-mode .lesson-grid .lesson-card {
+          background: linear-gradient(145deg,#192A3C,#1B3045);
+          border-color: #334B63;
+        }
+        .dark-mode .lesson-grid .lesson-info h3 { color: #E5EEF8; }
         .dark-mode .study-result { background:#172538; border-color:#334155; color:#D5DFEA; }
         .dark-mode .study-result h2,.dark-mode .study-result strong { color:#F1F5F9; }
         .dark-mode .study-result h3 { color:#7CB7FF; }
@@ -4237,7 +4925,31 @@ onChange={e => {
           .stat-card strong { font-size: 19px; }
           .stat-card span { font-size: 10px; }
 
-          .tools-grid, .subjects-grid, .exams-grid, .admin-grid {
+          .tools-grid, .exams-grid, .admin-grid {
+            grid-template-columns: 1fr;
+          }
+
+          .subjects-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 11px;
+          }
+
+          .year-card, .semester-card {
+            min-height: 165px;
+            padding: 15px;
+            border-radius: 16px;
+          }
+
+          .year-card h3, .semester-card h3 {
+            font-size: 15px;
+            margin-top: 20px;
+          }
+
+          .year-card p, .semester-card p {
+            font-size: 10px;
+          }
+
+          .lesson-grid {
             grid-template-columns: 1fr;
           }
 
@@ -4375,4 +5087,4 @@ onChange={e => {
 
     </main>
   );
-    }
+}
