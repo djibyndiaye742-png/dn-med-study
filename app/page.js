@@ -76,7 +76,15 @@ function normalize(value) {
 function getSubjectVisual(name = "") {
   const value = normalize(name);
   const rules = [
-    { keys: ["anatom", "morpholog", "histolog"], emoji: "🦴", theme: "anatomie", label: "Corps humain" },
+    { keys: ["histolog", "embryolog", "embryo"], emoji: "🔬", theme: "histo-embryo", label: "Tissus humains" },
+    { keys: ["semiolog", "sémiolog"], emoji: "🩺", theme: "semiologie", label: "Examen clinique" },
+    { keys: ["soins infirm", "infirmier", "infirmiere", "infirmière"], emoji: "💉", theme: "soins-infirmiers", label: "Soins infirmiers" },
+    { keys: ["biophys"], emoji: "⚛️", theme: "biophysique", label: "Atome et matière" },
+    { keys: ["physique"], emoji: "E=mc²", theme: "physique", label: "Formules physiques" },
+    { keys: ["anglais", "english"], emoji: "🇬🇧", theme: "anglais", label: "English language" },
+    { keys: ["mathem", "mathém"], emoji: "∑", theme: "mathematiques", label: "Formules mathématiques" },
+    { keys: ["biochim", "chimie", "metabol", "métabol"], emoji: "🧬", theme: "biochimie", label: "ADN et molécules" },
+    { keys: ["anatom", "morpholog"], emoji: "🫀", theme: "anatomie", label: "Corps humain" },
     { keys: ["cardio", "coeur", "cœur"], emoji: "❤️", theme: "cardio", label: "Système cardiovasculaire" },
     { keys: ["neuro", "neurolog", "psychiatr"], emoji: "🧠", theme: "neuro", label: "Système nerveux" },
     { keys: ["parasito", "parasit"], emoji: "🦠", theme: "parasito", label: "Parasites" },
@@ -90,7 +98,6 @@ function getSubjectVisual(name = "") {
     { keys: ["dermato", "peau"], emoji: "🧴", theme: "dermato", label: "Peau" },
     { keys: ["gyneco", "gynéco", "obstet", "obstét"], emoji: "🩺", theme: "gyneco", label: "Santé de la femme" },
     { keys: ["pediatr", "pédiatr"], emoji: "👶", theme: "pediatrie", label: "Pédiatrie" },
-    { keys: ["biochim", "chimie", "metabol", "métabol"], emoji: "🧪", theme: "biochimie", label: "Biochimie" },
     { keys: ["radiolog", "imagerie", "radio"], emoji: "🩻", theme: "imagerie", label: "Imagerie médicale" },
     { keys: ["chirurg", "urgence", "reanim", "réanim"], emoji: "🩹", theme: "chirurgie", label: "Pratique clinique" },
     { keys: ["odont", "dentaire", "stomat"], emoji: "🦷", theme: "odontologie", label: "Santé bucco-dentaire" },
@@ -5218,6 +5225,15 @@ onChange={e => {
         .specialty-card[data-theme="respiratoire"] .specialty-art,.specialty-card[data-theme="physio"] .specialty-art { background:linear-gradient(145deg,#BDEBF0,#287F91); }
         .specialty-card[data-theme="biochimie"] .specialty-art,.specialty-card[data-theme="genetique"] .specialty-art { background:linear-gradient(145deg,#FFE3AD,#B77A2C); }
         .specialty-card[data-theme="odontologie"] .specialty-art { background:linear-gradient(145deg,#CDEBFA,#397EA5); }
+        .specialty-card[data-theme="histo-embryo"] .specialty-art { background:linear-gradient(145deg,#F7D6E8,#A64D7B); }
+        .specialty-card[data-theme="semiologie"] .specialty-art { background:linear-gradient(145deg,#D8E8F7,#426D9C); }
+        .specialty-card[data-theme="soins-infirmiers"] .specialty-art { background:linear-gradient(145deg,#D7F1ED,#398B83); }
+        .specialty-card[data-theme="biophysique"] .specialty-art { background:linear-gradient(145deg,#D9E8FF,#536FAE); }
+        .specialty-card[data-theme="physique"] .specialty-art { background:linear-gradient(145deg,#DCE4F7,#596A9D); }
+        .specialty-card[data-theme="anglais"] .specialty-art { background:linear-gradient(145deg,#F6D9DE,#A83D52); }
+        .specialty-card[data-theme="mathematiques"] .specialty-art { background:linear-gradient(145deg,#D8EBDD,#43805B); }
+        .specialty-card[data-theme="physique"] .specialty-emoji { font-size:clamp(48px,10vw,82px); font-weight:800; letter-spacing:-4px; }
+        .specialty-card[data-theme="mathematiques"] .specialty-emoji { font-size:clamp(110px,22vw,160px); font-weight:800; }
         .dark-mode .specialty-card { background:#172536; }
         @media (max-width:600px) {
           .specialty-card,.specialty-main { min-height:245px; }
