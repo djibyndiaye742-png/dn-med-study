@@ -1092,6 +1092,14 @@ const [selectedSemester, setSelectedSemester] = useState(null);
   useEffect(() => {
   let mounted = true;
 
+  // Évite le plantage du navigateur si la configuration Supabase
+  // n'est pas disponible côté client.
+  if (!supabase) {
+    console.error("Configuration Supabase indisponible.");
+    setLoading(false);
+    return () => { mounted = false; };
+  }
+
   async function verifierSession() {
     try {
       const {
@@ -1169,6 +1177,11 @@ const [selectedSemester, setSelectedSemester] = useState(null);
   /* CHARGEMENT DES DONNÉES */
 
   async function chargerDonnees() {
+    if (!supabase) {
+      console.error("Chargement des données impossible : Supabase n'est pas configuré.");
+      return;
+    }
+
     try {
       const [
         courseResponse,
@@ -1242,7 +1255,7 @@ const [selectedSemester, setSelectedSemester] = useState(null);
   }
 
   useEffect(() => {
-  chargerDonnees();
+  if (supabase) chargerDonnees();
 }, [user?.id]);
 
   /* FILTRES */
@@ -2488,7 +2501,7 @@ const response = await fetch("/api/ia", {
                 "Sixième année"
               ].map((year, index) => (
                 <button
-                  className="subject-card"
+                  className="subject-card year-card"
                   key={year}
                   onClick={() => {
                     setSelectedYear(index + 1);
@@ -2531,16 +2544,16 @@ const response = await fetch("/api/ia", {
 
                 return (
                   <button
-                    className="subject-card"
+                    className="subject-card semester-card"
                     key={semesterNumber}
                     onClick={() =>
                       setSelectedSemester(semesterNumber)
                     }
                   >
                     <IconTile
-                      icon={BookMarked}
-                      color="#2563EB"
-                      background="#EAF1FF"
+                      icon={Layers}
+                      color="#FFFFFF"
+                      background="rgba(255,255,255,0.16)"
                     />
 
                     <h3>Semestre {semesterNumber}</h3>
@@ -2711,7 +2724,7 @@ const response = await fetch("/api/ia", {
               description="Aucune leçon ne correspond à cette recherche."
             />
           ) : (
-            <div className="lesson-list">
+            <div className="lesson-list lesson-grid">
               {filteredCourses
                 .filter(course =>
                   course.matiere_id === selectedSubject.id ||
@@ -4147,6 +4160,153 @@ onChange={e => {
           transition: .2s;
         }
 
+        /* Cartes illustrées : années et semestres */
+        .year-card, .semester-card {
+          isolation: isolate;
+          overflow: hidden;
+          min-height: 190px;
+          border: 0;
+          border-radius: 20px;
+          padding: 22px;
+          color: #FFFFFF;
+          text-align: left;
+          box-shadow: 0 12px 28px rgba(15, 40, 65, .16);
+          cursor: pointer;
+        }
+
+        .year-card {
+          background: linear-gradient(145deg, #075B49 0%, #087B60 52%, #123E43 100%);
+        }
+
+        .semester-card {
+          background: linear-gradient(145deg, #174C83 0%, #087F8C 55%, #173B58 100%);
+        }
+
+        .year-card:nth-child(2) { background: linear-gradient(145deg,#5B3B85,#8A4E83 55%,#382C58); }
+        .year-card:nth-child(3) { background: linear-gradient(145deg,#8A5420,#B47A25 55%,#51391F); }
+        .year-card:nth-child(4) { background: linear-gradient(145deg,#145D70,#168D9B 55%,#173F5B); }
+        .year-card:nth-child(5) { background: linear-gradient(145deg,#783C53,#A94E65 55%,#492C4B); }
+        .year-card:nth-child(6) { background: linear-gradient(145deg,#365C39,#648B42 55%,#263F39); }
+
+        .semester-card:nth-child(2) {
+          background: linear-gradient(145deg,#70417D,#A44E83 55%,#452E60);
+        }
+
+        .year-card::before, .semester-card::before {
+          content: "";
+          position: absolute;
+          z-index: -1;
+          width: 170px;
+          height: 170px;
+          right: -38px;
+          top: 22px;
+          border: 1px solid rgba(255,255,255,.25);
+          border-radius: 50%;
+          box-shadow: 0 0 0 17px rgba(255,255,255,.045),
+                      0 0 0 36px rgba(255,255,255,.035);
+        }
+
+        .year-card::after, .semester-card::after {
+          content: "✦";
+          position: absolute;
+          right: 24px;
+          top: 23px;
+          color: rgba(255,255,255,.75);
+          font-size: 25px;
+        }
+
+        .year-card .icon-tile, .semester-card .icon-tile {
+          border: 1px solid rgba(255,255,255,.22);
+          border-radius: 14px;
+          backdrop-filter: blur(8px);
+        }
+
+        .year-card h3, .semester-card h3 {
+          position: relative;
+          z-index: 1;
+          margin: 25px 0 7px;
+          color: #FFFFFF;
+          font-size: 19px;
+          font-weight: 800;
+          text-shadow: 0 2px 8px rgba(0,0,0,.16);
+        }
+
+        .year-card p, .semester-card p {
+          position: relative;
+          z-index: 1;
+          margin: 0;
+          color: rgba(255,255,255,.82);
+          font-size: 12px;
+          font-weight: 600;
+        }
+
+        .year-card:hover, .semester-card:hover {
+          transform: translateY(-5px);
+          box-shadow: 0 18px 34px rgba(15,40,65,.23);
+        }
+
+        /* Matières et cours */
+        .subject-card {
+          border-radius: 18px;
+          box-shadow: 0 7px 20px rgba(23,43,67,.055);
+        }
+
+        .lesson-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 14px;
+        }
+
+        .lesson-grid .lesson-card {
+          position: relative;
+          min-width: 0;
+          min-height: 190px;
+          padding: 19px;
+          border: 1px solid #E5ECF3;
+          border-radius: 17px;
+          background: linear-gradient(145deg,#FFFFFF,#F5F9FC);
+          box-shadow: 0 7px 20px rgba(23,43,67,.06);
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 12px;
+          transition: transform .2s ease, box-shadow .2s ease;
+        }
+
+        .lesson-grid .lesson-card:hover {
+          transform: translateY(-3px);
+          box-shadow: 0 13px 26px rgba(23,43,67,.11);
+        }
+
+        .lesson-grid .lesson-info {
+          width: 100%;
+          flex: 1;
+        }
+
+        .lesson-grid .lesson-info h3 {
+          font-size: 14px;
+          line-height: 1.45;
+          color: #17365D;
+        }
+
+        .lesson-grid .lesson-info p {
+          font-size: 11px;
+          line-height: 1.5;
+          overflow-wrap: anywhere;
+        }
+
+        .lesson-grid .lesson-actions {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          width: 100%;
+        }
+
+        .lesson-grid .lesson-actions button {
+          flex: 1;
+          min-width: 0;
+        }
+
         .subject-main {
           display: block;
           width: 100%;
@@ -4404,6 +4564,11 @@ onChange={e => {
         .study-flashcards { border-top:3px solid #8B5CF6; }
         .study-resume { border-top:3px solid #2563EB; }
         .study-chat { border-top:3px solid #06B6D4; }
+        .dark-mode .lesson-grid .lesson-card {
+          background: linear-gradient(145deg,#192A3C,#1B3045);
+          border-color: #334B63;
+        }
+        .dark-mode .lesson-grid .lesson-info h3 { color: #E5EEF8; }
         .dark-mode .study-result { background:#172538; border-color:#334155; color:#D5DFEA; }
         .dark-mode .study-result h2,.dark-mode .study-result strong { color:#F1F5F9; }
         .dark-mode .study-result h3 { color:#7CB7FF; }
@@ -4773,7 +4938,31 @@ onChange={e => {
           .stat-card strong { font-size: 19px; }
           .stat-card span { font-size: 10px; }
 
-          .tools-grid, .subjects-grid, .exams-grid, .admin-grid {
+          .tools-grid, .exams-grid, .admin-grid {
+            grid-template-columns: 1fr;
+          }
+
+          .subjects-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 11px;
+          }
+
+          .year-card, .semester-card {
+            min-height: 165px;
+            padding: 15px;
+            border-radius: 16px;
+          }
+
+          .year-card h3, .semester-card h3 {
+            font-size: 15px;
+            margin-top: 20px;
+          }
+
+          .year-card p, .semester-card p {
+            font-size: 10px;
+          }
+
+          .lesson-grid {
             grid-template-columns: 1fr;
           }
 
