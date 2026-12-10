@@ -2727,11 +2727,39 @@ const response = await fetch("/api/ia", {
                         className="subject-main"
                         onClick={() => setSelectedSubject(subject)}
                       >
-                        <IconTile
-                          icon={BookMarked}
-                          color="#2563EB"
-                          background="#EAF1FF"
-                        />
+                        {String(subject.nom || "").toUpperCase().includes("BCG") ? (
+                          <div
+                            aria-label="Illustration d'une cellule eucaryote avec noyau"
+                            title="Cellule eucaryote avec noyau"
+                            style={{
+                              width: 64,
+                              height: 64,
+                              margin: "0 auto 12px",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              borderRadius: 18,
+                              background: "#EAF1FF"
+                            }}
+                          >
+                            <svg viewBox="0 0 80 80" width="58" height="58" role="img" aria-hidden="true">
+                              <ellipse cx="40" cy="40" rx="32" ry="27" fill="#BDE7D7" stroke="#238B72" strokeWidth="3" />
+                              <ellipse cx="40" cy="40" rx="27" ry="22" fill="#DDF5E9" stroke="#72BFA7" strokeWidth="1.5" />
+                              <circle cx="43" cy="39" r="12" fill="#9273C8" stroke="#65469B" strokeWidth="2" />
+                              <circle cx="46" cy="36" r="4" fill="#C9B7EA" />
+                              <ellipse cx="22" cy="34" rx="4" ry="2.5" fill="#E6A34A" transform="rotate(-25 22 34)" />
+                              <ellipse cx="56" cy="52" rx="5" ry="3" fill="#E6A34A" transform="rotate(25 56 52)" />
+                              <circle cx="28" cy="51" r="2.2" fill="#56A98F" />
+                              <circle cx="56" cy="27" r="2" fill="#56A98F" />
+                            </svg>
+                          </div>
+                        ) : (
+                          <IconTile
+                            icon={BookMarked}
+                            color="#2563EB"
+                            background="#EAF1FF"
+                          />
+                        )}
 
                         <h3>{subject.nom}</h3>
 
