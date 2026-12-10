@@ -73,41 +73,6 @@ function normalize(value) {
     .toLowerCase();
 }
 
-function getSubjectVisual(name = "") {
-  const value = normalize(name);
-  const rules = [
-    { keys: ["histolog", "embryolog", "embryo"], emoji: "🔬", theme: "histo-embryo", label: "Tissus humains" },
-    { keys: ["semiolog", "sémiolog"], emoji: "🩺", theme: "semiologie", label: "Examen clinique" },
-    { keys: ["soins infirm", "infirmier", "infirmiere", "infirmière"], emoji: "💉", theme: "soins-infirmiers", label: "Soins infirmiers" },
-    { keys: ["biophys"], emoji: "⚛️", theme: "biophysique", label: "Atome et matière" },
-    { keys: ["physique"], emoji: "E=mc²", theme: "physique", label: "Formules physiques" },
-    { keys: ["anglais", "english"], emoji: "🇬🇧", theme: "anglais", label: "English language" },
-    { keys: ["mathem", "mathém"], emoji: "∑", theme: "mathematiques", label: "Formules mathématiques" },
-    { keys: ["biochim", "chimie", "metabol", "métabol"], emoji: "🧬", theme: "biochimie", label: "ADN et molécules" },
-    { keys: ["anatom", "morpholog"], emoji: "🫀", theme: "anatomie", label: "Corps humain" },
-    { keys: ["cardio", "coeur", "cœur"], emoji: "❤️", theme: "cardio", label: "Système cardiovasculaire" },
-    { keys: ["neuro", "neurolog", "psychiatr"], emoji: "🧠", theme: "neuro", label: "Système nerveux" },
-    { keys: ["parasito", "parasit"], emoji: "🦠", theme: "parasito", label: "Parasites" },
-    { keys: ["microbio", "bacterio", "virolog", "infect"], emoji: "🔬", theme: "microbio", label: "Micro-organismes" },
-    { keys: ["hemato", "hémato", "sang", "immuno"], emoji: "🩸", theme: "hemato", label: "Sang et immunité" },
-    { keys: ["pharmaco", "medicament", "médicament", "therapeut", "thérapeut"], emoji: "💊", theme: "pharmaco", label: "Médicaments" },
-    { keys: ["physio", "physiolog"], emoji: "🫀", theme: "physio", label: "Fonctions vitales" },
-    { keys: ["pneumo", "respir", "pulmo"], emoji: "🫁", theme: "respiratoire", label: "Appareil respiratoire" },
-    { keys: ["digest", "gastro", "hepat", "hépat"], emoji: "🫃", theme: "digestif", label: "Appareil digestif" },
-    { keys: ["ophtal", "vision", "oeil", "œil"], emoji: "👁️", theme: "ophtalmo", label: "Vision" },
-    { keys: ["dermato", "peau"], emoji: "🧴", theme: "dermato", label: "Peau" },
-    { keys: ["gyneco", "gynéco", "obstet", "obstét"], emoji: "🩺", theme: "gyneco", label: "Santé de la femme" },
-    { keys: ["pediatr", "pédiatr"], emoji: "👶", theme: "pediatrie", label: "Pédiatrie" },
-    { keys: ["radiolog", "imagerie", "radio"], emoji: "🩻", theme: "imagerie", label: "Imagerie médicale" },
-    { keys: ["chirurg", "urgence", "reanim", "réanim"], emoji: "🩹", theme: "chirurgie", label: "Pratique clinique" },
-    { keys: ["odont", "dentaire", "stomat"], emoji: "🦷", theme: "odontologie", label: "Santé bucco-dentaire" },
-    { keys: ["genet", "génét", "biologie", "molecul", "molécul"], emoji: "🧬", theme: "genetique", label: "Sciences biologiques" },
-    { keys: ["sante publique", "épidem", "epidem", "prevention", "prévention"], emoji: "🌍", theme: "sante-publique", label: "Santé des populations" }
-  ];
-  const match = rules.find(rule => rule.keys.some(key => value.includes(normalize(key))));
-  return match || { emoji: "📚", theme: "general", label: "Discipline médicale" };
-}
-
 function getCourseUrl(item) {
   return (
     item?.url ||
@@ -317,6 +282,57 @@ function parseQCMResult(content) {
   }
 }
 
+
+
+function cleanScientificText(value) {
+  return String(value ?? "")
+    .replace(/\r/g, "")
+    // Commandes LaTeX courantes vers des caractères lisibles.
+    .replace(/\\(?:rightarrow|to)\b/g, "→")
+    .replace(/\\(?:leftarrow)\b/g, "←")
+    .replace(/\\(?:leftrightarrow|rightleftarrows)\b/g, "⇌")
+    .replace(/\\(?:longrightarrow)\b/g, "⟶")
+    .replace(/\\(?:times)\b/g, "×")
+    .replace(/\\(?:cdot)\b/g, "·")
+    .replace(/\\(?:pm)\b/g, "±")
+    .replace(/\\(?:approx)\b/g, "≈")
+    .replace(/\\(?:neq)\b/g, "≠")
+    .replace(/\\(?:leq)\b/g, "≤")
+    .replace(/\\(?:geq)\b/g, "≥")
+    .replace(/\\(?:alpha)\b/g, "α")
+    .replace(/\\(?:beta)\b/g, "β")
+    .replace(/\\(?:gamma)\b/g, "γ")
+    .replace(/\\(?:delta)\b/g, "δ")
+    .replace(/\\(?:mu)\b/g, "μ")
+    .replace(/\\(?:lambda)\b/g, "λ")
+    .replace(/\\(?:pi)\b/g, "π")
+    .replace(/\\(?:Omega)\b/g, "Ω")
+    .replace(/\\(?:rightarrow|leftarrow|leftrightarrow)\b/g, "→")
+    .replace(/\\(?:mathrm|text|mathbf)\{([^{}]*)\}/g, "$1")
+    .replace(/\\(?:,|;|:|!|quad|qquad)\b/g, " ")
+    .replace(/\\\|/g, "|")
+    .replace(/\\\\/g, "\n")
+    // Retire les délimiteurs mathématiques résiduels sans supprimer le contenu.
+    .replace(/\$\$?/g, "")
+    .replace(/\\\(/g, "")
+    .replace(/\\\)/g, "")
+    .replace(/\\\[/g, "")
+    .replace(/\\\]/g, "")
+    // Exposants chimiques fréquents.
+    .replace(/\bNa\^\s*\+/g, "Na⁺")
+    .replace(/\bK\^\s*\+/g, "K⁺")
+    .replace(/\bCa\^\s*2\+/g, "Ca²⁺")
+    .replace(/\bMg\^\s*2\+/g, "Mg²⁺")
+    .replace(/\bCl\^\s*-/g, "Cl⁻")
+    .replace(/\bHCO_?3\^\s*-/g, "HCO₃⁻")
+    .replace(/\bCO_?2\b/g, "CO₂")
+    .replace(/\bO_?2\b/g, "O₂")
+    .replace(/\bH_?2O\b/g, "H₂O")
+    .replace(/\bNH_?3\b/g, "NH₃")
+    .replace(/\bH_?\+\b/g, "H⁺")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
 
 function StudyResult({ content, kind }) {
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -755,14 +771,19 @@ function StudyResult({ content, kind }) {
   }
 
   // Affichage habituel des résumés et explications.
-  const lines = String(content || "")
-    .replace(/\r/g, "")
-    .split("\n");
+  const lines = cleanScientificText(content).split("\n");
 
   const blocks = [];
   let paragraph = [];
   let list = [];
   let listType = "";
+
+  const isTableSeparator = line =>
+    /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?$/.test(line);
+
+  const splitTableRow = line =>
+    line.trim().replace(/^\|/, "").replace(/\|$/, "")
+      .split("|").map(cell => cell.trim());
 
   const flushParagraph = () => {
     if (paragraph.length) {
@@ -787,16 +808,41 @@ function StudyResult({ content, kind }) {
   };
 
   const inline = value =>
-    value.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, i) =>
-      part.startsWith("**") && part.endsWith("**")
-        ? <strong key={i}>{part.slice(2, -2)}</strong>
-        : part.startsWith("`") && part.endsWith("`")
-          ? <code key={i}>{part.slice(1, -1)}</code>
-          : part
-    );
+    cleanScientificText(value)
+      .split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g)
+      .map((part, i) =>
+        part.startsWith("**") && part.endsWith("**")
+          ? <strong key={i}>{part.slice(2, -2)}</strong>
+          : part.startsWith("`") && part.endsWith("`")
+            ? <code key={i}>{part.slice(1, -1)}</code>
+            : part.startsWith("*") && part.endsWith("*")
+              ? <em key={i}>{part.slice(1, -1)}</em>
+              : part
+      );
 
-  lines.forEach(raw => {
+  lines.forEach((raw, index) => {
     const line = raw.trim();
+
+    // Tableau Markdown : ligne d'en-tête suivie d'un séparateur |---|.
+    if (line.includes("|") && index + 1 < lines.length &&
+        isTableSeparator(lines[index + 1].trim())) {
+      flushParagraph();
+      flushList();
+      const headers = splitTableRow(line);
+      const rows = [];
+      let rowIndex = index + 2;
+      while (rowIndex < lines.length && lines[rowIndex].includes("|") &&
+             lines[rowIndex].trim()) {
+        rows.push(splitTableRow(lines[rowIndex]));
+        rowIndex++;
+      }
+      blocks.push({ type: "table", headers, rows });
+      // Ignore les lignes du tableau déjà consommées.
+      for (let skip = index + 1; skip < rowIndex; skip++) {
+        lines[skip] = "";
+      }
+      return;
+    }
 
     if (!line) {
       flushParagraph();
@@ -869,6 +915,19 @@ function StudyResult({ content, kind }) {
               <li key={j}>{inline(item)}</li>
             ))}
           </ol>
+        ) : block.type === "table" ? (
+          <div className="study-table-wrap" key={i}>
+            <table className="study-table">
+              <thead><tr>{block.headers.map((cell, j) =>
+                <th key={j}>{inline(cell)}</th>
+              )}</tr></thead>
+              <tbody>{block.rows.map((row, j) => (
+                <tr key={j}>{block.headers.map((_, k) =>
+                  <td key={k}>{inline(row[k] || "—")}</td>
+                )}</tr>
+              ))}</tbody>
+            </table>
+          </div>
         ) : (
           <ul key={i}>
             {block.items.map((item, j) => (
@@ -2523,18 +2582,21 @@ const response = await fetch("/api/ia", {
                 "Sixième année"
               ].map((year, index) => (
                 <button
-                  className={`subject-card year-card year-card-${index + 1}`}
+                  className="subject-card"
                   key={year}
                   onClick={() => {
                     setSelectedYear(index + 1);
                     setSelectedSemester(null);
                   }}
                 >
-                  <span className="year-watermark">0{index + 1}</span>
-                  <span className="year-symbol"><GraduationCap size={31} strokeWidth={1.8} /></span>
-                  <span className="year-kicker">PARCOURS MÉDICAL</span>
+                  <IconTile
+                    icon={BookMarked}
+                    color="#2563EB"
+                    background="#EAF1FF"
+                  />
+
                   <h3>{year}</h3>
-                  <span className="year-meta">2 semestres <span>→</span></span>
+                  <p>2 semestres</p>
                 </button>
               ))}
             </div>
@@ -2563,16 +2625,20 @@ const response = await fetch("/api/ia", {
 
                 return (
                   <button
-                    className={`subject-card semester-card semester-card-${number}`}
+                    className="subject-card"
                     key={semesterNumber}
-                    onClick={() => setSelectedSemester(semesterNumber)}
+                    onClick={() =>
+                      setSelectedSemester(semesterNumber)
+                    }
                   >
-                    <span className="semester-orbit" />
-                    <span className="semester-symbol"><Layers size={28} strokeWidth={1.8} /></span>
-                    <span className="semester-kicker">ANNÉE {selectedYear}</span>
-                    <strong className="semester-number">0{number}</strong>
+                    <IconTile
+                      icon={BookMarked}
+                      color="#2563EB"
+                      background="#EAF1FF"
+                    />
+
                     <h3>Semestre {semesterNumber}</h3>
-                    <span className="semester-meta">Explorer les matières <span>→</span></span>
+                    <p>Consulter les matières</p>
                   </button>
                 );
               })}
@@ -2655,31 +2721,34 @@ const response = await fetch("/api/ia", {
                     course.matiere_id === subject.id ||
                     course.matiereId === subject.id
                   ).length;
-                  const visual = getSubjectVisual(subject.nom);
 
                   return (
                     <div
-                      className="subject-card specialty-card"
-                      data-theme={visual.theme}
+                      className="subject-card"
                       key={subject.id}
                     >
                       <button
-                        className="subject-main specialty-main"
+                        className="subject-main"
                         onClick={() => setSelectedSubject(subject)}
                       >
-                        <span className="specialty-art" aria-hidden="true">
-                          <span className="specialty-emoji">{visual.emoji}</span>
-                          <span className="specialty-orbit" />
-                        </span>
-                        <span className="specialty-label">{visual.label}</span>
+                        <IconTile
+                          icon={BookMarked}
+                          color="#2563EB"
+                          background="#EAF1FF"
+                        />
+
                         <h3>{subject.nom}</h3>
-                        <p>{subject.universite || "Formation médicale"} · {subject.niveau}</p>
-                        <span className="specialty-semester">{subject.semestre}</span>
+
+                        <p>
+                          {subject.universite} · {subject.niveau}
+                        </p>
+
+                        <span>{subject.semestre}</span>
                       </button>
 
-                      <div className="subject-footer specialty-footer">
-                        <span>{count} cours disponibles</span>
-                        <span className="specialty-arrow"><ChevronRight size={17} /></span>
+                      <div className="subject-footer">
+                        <span>{count} cours</span>
+                        <ChevronRight size={17} />
                       </div>
 
                       {isAdmin && (
@@ -2736,7 +2805,7 @@ const response = await fetch("/api/ia", {
               description="Aucune leçon ne correspond à cette recherche."
             />
           ) : (
-            <div className="lesson-list lesson-grid">
+            <div className="lesson-list">
               {filteredCourses
                 .filter(course =>
                   course.matiere_id === selectedSubject.id ||
@@ -4172,153 +4241,6 @@ onChange={e => {
           transition: .2s;
         }
 
-        /* Cartes illustrées : années et semestres */
-        .year-card, .semester-card {
-          isolation: isolate;
-          overflow: hidden;
-          min-height: 190px;
-          border: 0;
-          border-radius: 20px;
-          padding: 22px;
-          color: #FFFFFF;
-          text-align: left;
-          box-shadow: 0 12px 28px rgba(15, 40, 65, .16);
-          cursor: pointer;
-        }
-
-        .year-card {
-          background: linear-gradient(145deg, #075B49 0%, #087B60 52%, #123E43 100%);
-        }
-
-        .semester-card {
-          background: linear-gradient(145deg, #174C83 0%, #087F8C 55%, #173B58 100%);
-        }
-
-        .year-card:nth-child(2) { background: linear-gradient(145deg,#5B3B85,#8A4E83 55%,#382C58); }
-        .year-card:nth-child(3) { background: linear-gradient(145deg,#8A5420,#B47A25 55%,#51391F); }
-        .year-card:nth-child(4) { background: linear-gradient(145deg,#145D70,#168D9B 55%,#173F5B); }
-        .year-card:nth-child(5) { background: linear-gradient(145deg,#783C53,#A94E65 55%,#492C4B); }
-        .year-card:nth-child(6) { background: linear-gradient(145deg,#365C39,#648B42 55%,#263F39); }
-
-        .semester-card:nth-child(2) {
-          background: linear-gradient(145deg,#70417D,#A44E83 55%,#452E60);
-        }
-
-        .year-card::before, .semester-card::before {
-          content: "";
-          position: absolute;
-          z-index: -1;
-          width: 170px;
-          height: 170px;
-          right: -38px;
-          top: 22px;
-          border: 1px solid rgba(255,255,255,.25);
-          border-radius: 50%;
-          box-shadow: 0 0 0 17px rgba(255,255,255,.045),
-                      0 0 0 36px rgba(255,255,255,.035);
-        }
-
-        .year-card::after, .semester-card::after {
-          content: "✦";
-          position: absolute;
-          right: 24px;
-          top: 23px;
-          color: rgba(255,255,255,.75);
-          font-size: 25px;
-        }
-
-        .year-card .icon-tile, .semester-card .icon-tile {
-          border: 1px solid rgba(255,255,255,.22);
-          border-radius: 14px;
-          backdrop-filter: blur(8px);
-        }
-
-        .year-card h3, .semester-card h3 {
-          position: relative;
-          z-index: 1;
-          margin: 25px 0 7px;
-          color: #FFFFFF;
-          font-size: 19px;
-          font-weight: 800;
-          text-shadow: 0 2px 8px rgba(0,0,0,.16);
-        }
-
-        .year-card p, .semester-card p {
-          position: relative;
-          z-index: 1;
-          margin: 0;
-          color: rgba(255,255,255,.82);
-          font-size: 12px;
-          font-weight: 600;
-        }
-
-        .year-card:hover, .semester-card:hover {
-          transform: translateY(-5px);
-          box-shadow: 0 18px 34px rgba(15,40,65,.23);
-        }
-
-        /* Matières et cours */
-        .subject-card {
-          border-radius: 18px;
-          box-shadow: 0 7px 20px rgba(23,43,67,.055);
-        }
-
-        .lesson-grid {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 14px;
-        }
-
-        .lesson-grid .lesson-card {
-          position: relative;
-          min-width: 0;
-          min-height: 190px;
-          padding: 19px;
-          border: 1px solid #E5ECF3;
-          border-radius: 17px;
-          background: linear-gradient(145deg,#FFFFFF,#F5F9FC);
-          box-shadow: 0 7px 20px rgba(23,43,67,.06);
-          display: flex;
-          flex-direction: column;
-          align-items: flex-start;
-          gap: 12px;
-          transition: transform .2s ease, box-shadow .2s ease;
-        }
-
-        .lesson-grid .lesson-card:hover {
-          transform: translateY(-3px);
-          box-shadow: 0 13px 26px rgba(23,43,67,.11);
-        }
-
-        .lesson-grid .lesson-info {
-          width: 100%;
-          flex: 1;
-        }
-
-        .lesson-grid .lesson-info h3 {
-          font-size: 14px;
-          line-height: 1.45;
-          color: #17365D;
-        }
-
-        .lesson-grid .lesson-info p {
-          font-size: 11px;
-          line-height: 1.5;
-          overflow-wrap: anywhere;
-        }
-
-        .lesson-grid .lesson-actions {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 8px;
-          width: 100%;
-        }
-
-        .lesson-grid .lesson-actions button {
-          flex: 1;
-          min-width: 0;
-        }
-
         .subject-main {
           display: block;
           width: 100%;
@@ -4573,14 +4495,23 @@ onChange={e => {
         .study-result li { margin:5px 0; padding-left:3px; }
         .study-result strong { color:#172B43; font-weight:800; }
         .study-result code { padding:2px 5px; border-radius:5px; background:#E2E8F0; }
+        .study-result em { color:#475569; }
+        .study-table-wrap { width:100%; overflow-x:auto; margin:16px 0 20px; border:1px solid #DCE5EF; border-radius:12px; background:#FFFFFF; }
+        .study-table { width:100%; border-collapse:collapse; min-width:420px; font-size:13px; line-height:1.55; }
+        .study-table th { padding:12px 14px; text-align:left; color:#17365D; background:#EAF2FF; font-weight:800; border-bottom:1px solid #D8E4F3; }
+        .study-table td { padding:11px 14px; border-bottom:1px solid #E9EEF5; vertical-align:top; }
+        .study-table tr:last-child td { border-bottom:0; }
+        .study-table tbody tr:nth-child(even) { background:#F8FAFC; }
+        .study-result h2:first-of-type { margin-top:10px; }
+        .study-result li::marker { color:#2563EB; font-weight:800; }
+        .dark-mode .study-table-wrap { background:#172538; border-color:#334155; }
+        .dark-mode .study-table th { color:#DBEAFE; background:#243D5C; border-color:#334155; }
+        .dark-mode .study-table td { border-color:#334155; }
+        .dark-mode .study-table tbody tr:nth-child(even) { background:#1D3047; }
+        .dark-mode .study-result em { color:#CBD5E1; }
         .study-flashcards { border-top:3px solid #8B5CF6; }
         .study-resume { border-top:3px solid #2563EB; }
         .study-chat { border-top:3px solid #06B6D4; }
-        .dark-mode .lesson-grid .lesson-card {
-          background: linear-gradient(145deg,#192A3C,#1B3045);
-          border-color: #334B63;
-        }
-        .dark-mode .lesson-grid .lesson-info h3 { color: #E5EEF8; }
         .dark-mode .study-result { background:#172538; border-color:#334155; color:#D5DFEA; }
         .dark-mode .study-result h2,.dark-mode .study-result strong { color:#F1F5F9; }
         .dark-mode .study-result h3 { color:#7CB7FF; }
@@ -4950,31 +4881,7 @@ onChange={e => {
           .stat-card strong { font-size: 19px; }
           .stat-card span { font-size: 10px; }
 
-          .tools-grid, .exams-grid, .admin-grid {
-            grid-template-columns: 1fr;
-          }
-
-          .subjects-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 11px;
-          }
-
-          .year-card, .semester-card {
-            min-height: 165px;
-            padding: 15px;
-            border-radius: 16px;
-          }
-
-          .year-card h3, .semester-card h3 {
-            font-size: 15px;
-            margin-top: 20px;
-          }
-
-          .year-card p, .semester-card p {
-            font-size: 10px;
-          }
-
-          .lesson-grid {
+          .tools-grid, .subjects-grid, .exams-grid, .admin-grid {
             grid-template-columns: 1fr;
           }
 
@@ -5094,154 +5001,7 @@ onChange={e => {
         .field input, .field textarea {
           scroll-margin-bottom: 120px;
         }
-        /* Identités visuelles distinctes : années, semestres et matières */
-        .year-card {
-          min-height: 205px;
-          display: flex;
-          flex-direction: column;
-          align-items: flex-start;
-          justify-content: flex-end;
-          position: relative;
-          isolation: isolate;
-          padding: 20px;
-          border-radius: 23px;
-          overflow: hidden;
-          border: 0;
-          text-align: left;
-          color: #fff;
-          background: linear-gradient(145deg,#075B49,#0B8067 58%,#123F48);
-          box-shadow: 0 13px 28px rgba(16,54,68,.15);
-        }
-        .year-card-2 { background: linear-gradient(145deg,#49306E,#87508D 58%,#392A55); }
-        .year-card-3 { background: linear-gradient(145deg,#754516,#B57A28 58%,#57391F); }
-        .year-card-4 { background: linear-gradient(145deg,#104D65,#1595A1 58%,#173F59); }
-        .year-card-5 { background: linear-gradient(145deg,#71394F,#B24F70 58%,#4B2E51); }
-        .year-card-6 { background: linear-gradient(145deg,#31583B,#729C48 58%,#29443A); }
-        .year-card::before { content:""; position:absolute; z-index:-1; width:210px; height:210px; right:-85px; top:-78px; border:1px solid rgba(255,255,255,.24); border-radius:50%; box-shadow:0 0 0 20px rgba(255,255,255,.045),0 0 0 42px rgba(255,255,255,.035); }
-        .year-watermark { position:absolute; right:15px; top:5px; font-size:92px; line-height:1; font-weight:900; letter-spacing:-7px; color:rgba(255,255,255,.13); }
-        .year-symbol { width:57px; height:57px; display:grid; place-items:center; border-radius:17px; color:#fff; background:rgba(255,255,255,.17); border:1px solid rgba(255,255,255,.24); backdrop-filter:blur(8px); margin-bottom:auto; }
-        .year-kicker,.semester-kicker { margin-top:23px; font-size:9px; font-weight:800; letter-spacing:1.7px; color:rgba(255,255,255,.72); }
-        .year-card h3 { margin:7px 0 10px; color:#fff; font-size:18px; font-weight:800; }
-        .year-meta,.semester-meta { display:flex; width:100%; justify-content:space-between; align-items:center; color:rgba(255,255,255,.88); font-size:12px; font-weight:700; }
-        .year-meta span,.semester-meta span { font-size:20px; }
-        .year-card:hover { transform:translateY(-4px); box-shadow:0 18px 32px rgba(16,54,68,.23); }
-
-        .semester-card { min-height:185px; position:relative; display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-end; overflow:hidden; isolation:isolate; padding:20px; border:0; border-radius:20px; text-align:left; color:#fff; background:linear-gradient(135deg,#164C78,#247FA0); }
-        .semester-card-2 { background:linear-gradient(135deg,#594078,#A04D80); }
-        .semester-orbit { position:absolute; z-index:-1; width:150px; height:150px; right:-30px; top:-40px; border:1px solid rgba(255,255,255,.25); border-radius:50%; box-shadow:0 0 0 14px rgba(255,255,255,.05),0 0 0 30px rgba(255,255,255,.035); }
-        .semester-symbol { position:absolute; right:18px; top:18px; width:48px; height:48px; display:grid; place-items:center; border-radius:15px; color:#fff; background:rgba(255,255,255,.16); }
-        .semester-number { position:absolute; right:17px; bottom:42px; font-size:76px; line-height:1; color:rgba(255,255,255,.13); }
-        .semester-card h3 { margin:5px 0 12px; color:#fff; font-size:19px; font-weight:800; }
-        .semester-meta { font-size:11px; }
-        .semester-card:hover { transform:translateY(-4px); }
-
-        .specialty-card { min-width:0; padding:0; overflow:hidden; border:1px solid #E5ECF3; border-radius:20px; background:#fff; box-shadow:0 8px 22px rgba(23,43,67,.065); transition:transform .2s ease,box-shadow .2s ease; }
-        .specialty-card:hover { transform:translateY(-4px); box-shadow:0 15px 30px rgba(23,43,67,.12); }
-        .specialty-main { position:relative; display:flex; flex-direction:column; align-items:flex-start; min-height:185px; padding:15px !important; overflow:hidden; }
-        .specialty-art { position:relative; display:grid; place-items:center; width:100%; height:90px; margin-bottom:11px; overflow:hidden; border-radius:15px; background:linear-gradient(135deg,#EAF2FF,#F5F7FC); }
-        .specialty-emoji { position:relative; z-index:1; font-size:43px; line-height:1; filter:drop-shadow(0 5px 5px rgba(20,50,80,.13)); }
-        .specialty-orbit { position:absolute; width:100px; height:100px; border:1px solid rgba(49,87,135,.12); border-radius:50%; box-shadow:0 0 0 12px rgba(49,87,135,.035); }
-        .specialty-label { font-size:9px; font-weight:800; letter-spacing:1px; text-transform:uppercase; color:#71839A; }
-        .specialty-main h3 { margin:5px 0 5px !important; font-size:14px !important; line-height:1.3; color:#1D344E; font-weight:800; }
-        .specialty-main p { margin:0 0 7px !important; font-size:10px !important; color:#8492A3; }
-        .specialty-main .specialty-semester { display:inline-flex; padding:5px 8px; border-radius:8px; background:#F1F5FA; color:#52677F; font-size:9px; font-weight:700; }
-        .specialty-footer { margin:0; padding:10px 14px; border-top:1px solid #EEF2F6; color:#60748B; font-size:10px; }
-        .specialty-arrow { display:grid; place-items:center; width:26px; height:26px; border-radius:9px; color:#2563EB; background:#EEF4FF; }
-        .specialty-card[data-theme="cardio"] .specialty-art,.specialty-card[data-theme="hemato"] .specialty-art { background:linear-gradient(135deg,#FFF0F1,#FFE1E6); }
-        .specialty-card[data-theme="neuro"] .specialty-art { background:linear-gradient(135deg,#F1EDFF,#E4DEFF); }
-        .specialty-card[data-theme="parasito"] .specialty-art,.specialty-card[data-theme="microbio"] .specialty-art { background:linear-gradient(135deg,#E8F8EF,#D9F1E3); }
-        .specialty-card[data-theme="pharmaco"] .specialty-art { background:linear-gradient(135deg,#EAF3FF,#DDEBFF); }
-        .specialty-card[data-theme="respiratoire"] .specialty-art,.specialty-card[data-theme="physio"] .specialty-art { background:linear-gradient(135deg,#E4F7FA,#D4EFF4); }
-        .specialty-card[data-theme="biochimie"] .specialty-art,.specialty-card[data-theme="genetique"] .specialty-art { background:linear-gradient(135deg,#FFF6E6,#FCE9C8); }
-        .specialty-card[data-theme="odontologie"] .specialty-art { background:linear-gradient(135deg,#EAF7FF,#D9EEFA); }
-        .dark-mode .specialty-card { background:#172536; border-color:#2C4055; }
-        .dark-mode .specialty-main h3 { color:#F1F5F9; }
-        .dark-mode .specialty-main p { color:#A5B4C5; }
-        .dark-mode .specialty-main .specialty-semester { background:#24384D; color:#C7D5E4; }
-        .dark-mode .specialty-footer { border-color:#2C4055; color:#B6C5D5; }
-        @media (max-width:600px) {
-          .year-card { min-height:190px; padding:15px; }
-          .year-card h3 { font-size:15px; }
-          .semester-card { min-height:170px; padding:15px; }
-          .specialty-main { min-height:174px; padding:11px !important; }
-          .specialty-art { height:76px; }
-          .specialty-emoji { font-size:36px; }
-          .specialty-main h3 { font-size:12px !important; }
-          .specialty-main p { font-size:9px !important; }
-        }
-
-        /* Cartes immersives : l’illustration occupe toute la surface */
-        .specialty-card {
-          position:relative;
-          min-height:270px;
-          border:0;
-          border-radius:22px;
-          overflow:hidden;
-          background:linear-gradient(145deg,#DCEBFA,#AFC8E5);
-          box-shadow:0 12px 28px rgba(23,43,67,.13);
-        }
-        .specialty-main {
-          position:relative;
-          z-index:1;
-          width:100%;
-          min-height:270px;
-          padding:18px !important;
-          justify-content:flex-end;
-          background:linear-gradient(180deg,rgba(9,28,49,.02) 20%,rgba(9,28,49,.12) 48%,rgba(9,28,49,.88) 100%);
-          color:#fff;
-        }
-        .specialty-art {
-          position:absolute;
-          inset:0;
-          width:100%;
-          height:100%;
-          margin:0;
-          border-radius:0;
-          display:grid;
-          place-items:center;
-          background:linear-gradient(145deg,#E6F1FF,#B8D3F2);
-        }
-        .specialty-emoji {
-          position:absolute;
-          z-index:1;
-          top:50%;
-          left:50%;
-          transform:translate(-50%,-58%);
-          font-size:clamp(92px,19vw,150px);
-          line-height:1;
-          filter:drop-shadow(0 12px 14px rgba(10,35,60,.22));
-        }
-        .specialty-orbit { width:72%; height:72%; border:1px solid rgba(255,255,255,.48); box-shadow:0 0 0 18px rgba(255,255,255,.10),0 0 0 38px rgba(255,255,255,.07); }
-        .specialty-label { position:relative; z-index:2; color:rgba(255,255,255,.82); font-size:9px; letter-spacing:1.3px; }
-        .specialty-main h3 { position:relative; z-index:2; margin:6px 0 !important; color:#fff !important; font-size:15px !important; line-height:1.25; text-shadow:0 2px 8px rgba(0,0,0,.25); }
-        .specialty-main p { position:relative; z-index:2; color:rgba(255,255,255,.82) !important; font-size:10px !important; margin:0 0 8px !important; }
-        .specialty-main .specialty-semester { position:relative; z-index:2; background:rgba(255,255,255,.19); color:#fff; border:1px solid rgba(255,255,255,.28); backdrop-filter:blur(8px); }
-        .specialty-footer { position:absolute; z-index:3; left:0; right:0; bottom:0; margin:0; padding:10px 14px; border:0; color:#fff; background:rgba(8,27,46,.28); backdrop-filter:blur(9px); }
-        .specialty-arrow { color:#17365D; background:#fff; }
-        .specialty-card[data-theme="cardio"] .specialty-art,.specialty-card[data-theme="hemato"] .specialty-art { background:linear-gradient(145deg,#F8B8C1,#B93F61); }
-        .specialty-card[data-theme="neuro"] .specialty-art { background:linear-gradient(145deg,#D4C8FF,#6652A7); }
-        .specialty-card[data-theme="parasito"] .specialty-art,.specialty-card[data-theme="microbio"] .specialty-art { background:linear-gradient(145deg,#C9F0D9,#398A68); }
-        .specialty-card[data-theme="pharmaco"] .specialty-art { background:linear-gradient(145deg,#C9E4FF,#477BB8); }
-        .specialty-card[data-theme="respiratoire"] .specialty-art,.specialty-card[data-theme="physio"] .specialty-art { background:linear-gradient(145deg,#BDEBF0,#287F91); }
-        .specialty-card[data-theme="biochimie"] .specialty-art,.specialty-card[data-theme="genetique"] .specialty-art { background:linear-gradient(145deg,#FFE3AD,#B77A2C); }
-        .specialty-card[data-theme="odontologie"] .specialty-art { background:linear-gradient(145deg,#CDEBFA,#397EA5); }
-        .specialty-card[data-theme="histo-embryo"] .specialty-art { background:linear-gradient(145deg,#F7D6E8,#A64D7B); }
-        .specialty-card[data-theme="semiologie"] .specialty-art { background:linear-gradient(145deg,#D8E8F7,#426D9C); }
-        .specialty-card[data-theme="soins-infirmiers"] .specialty-art { background:linear-gradient(145deg,#D7F1ED,#398B83); }
-        .specialty-card[data-theme="biophysique"] .specialty-art { background:linear-gradient(145deg,#D9E8FF,#536FAE); }
-        .specialty-card[data-theme="physique"] .specialty-art { background:linear-gradient(145deg,#DCE4F7,#596A9D); }
-        .specialty-card[data-theme="anglais"] .specialty-art { background:linear-gradient(145deg,#F6D9DE,#A83D52); }
-        .specialty-card[data-theme="mathematiques"] .specialty-art { background:linear-gradient(145deg,#D8EBDD,#43805B); }
-        .specialty-card[data-theme="physique"] .specialty-emoji { font-size:clamp(48px,10vw,82px); font-weight:800; letter-spacing:-4px; }
-        .specialty-card[data-theme="mathematiques"] .specialty-emoji { font-size:clamp(110px,22vw,160px); font-weight:800; }
-        .dark-mode .specialty-card { background:#172536; }
-        @media (max-width:600px) {
-          .specialty-card,.specialty-main { min-height:245px; }
-          .specialty-main { padding:14px !important; }
-          .specialty-emoji { font-size:clamp(86px,23vw,124px); }
-          .specialty-main h3 { font-size:13px !important; }
-        }
-        `}</style>
+            `}</style>
 
       {pdfOuvert && (
         /\.(pptx?)$/i.test(pdfOuvert.split(/[?#]/)[0]) ? (
