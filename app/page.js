@@ -283,57 +283,6 @@ function parseQCMResult(content) {
 }
 
 
-
-function cleanScientificText(value) {
-  return String(value ?? "")
-    .replace(/\r/g, "")
-    // Commandes LaTeX courantes vers des caractères lisibles.
-    .replace(/\\(?:rightarrow|to)\b/g, "→")
-    .replace(/\\(?:leftarrow)\b/g, "←")
-    .replace(/\\(?:leftrightarrow|rightleftarrows)\b/g, "⇌")
-    .replace(/\\(?:longrightarrow)\b/g, "⟶")
-    .replace(/\\(?:times)\b/g, "×")
-    .replace(/\\(?:cdot)\b/g, "·")
-    .replace(/\\(?:pm)\b/g, "±")
-    .replace(/\\(?:approx)\b/g, "≈")
-    .replace(/\\(?:neq)\b/g, "≠")
-    .replace(/\\(?:leq)\b/g, "≤")
-    .replace(/\\(?:geq)\b/g, "≥")
-    .replace(/\\(?:alpha)\b/g, "α")
-    .replace(/\\(?:beta)\b/g, "β")
-    .replace(/\\(?:gamma)\b/g, "γ")
-    .replace(/\\(?:delta)\b/g, "δ")
-    .replace(/\\(?:mu)\b/g, "μ")
-    .replace(/\\(?:lambda)\b/g, "λ")
-    .replace(/\\(?:pi)\b/g, "π")
-    .replace(/\\(?:Omega)\b/g, "Ω")
-    .replace(/\\(?:rightarrow|leftarrow|leftrightarrow)\b/g, "→")
-    .replace(/\\(?:mathrm|text|mathbf)\{([^{}]*)\}/g, "$1")
-    .replace(/\\(?:,|;|:|!|quad|qquad)\b/g, " ")
-    .replace(/\\\|/g, "|")
-    .replace(/\\\\/g, "\n")
-    // Retire les délimiteurs mathématiques résiduels sans supprimer le contenu.
-    .replace(/\$\$?/g, "")
-    .replace(/\\\(/g, "")
-    .replace(/\\\)/g, "")
-    .replace(/\\\[/g, "")
-    .replace(/\\\]/g, "")
-    // Exposants chimiques fréquents.
-    .replace(/\bNa\^\s*\+/g, "Na⁺")
-    .replace(/\bK\^\s*\+/g, "K⁺")
-    .replace(/\bCa\^\s*2\+/g, "Ca²⁺")
-    .replace(/\bMg\^\s*2\+/g, "Mg²⁺")
-    .replace(/\bCl\^\s*-/g, "Cl⁻")
-    .replace(/\bHCO_?3\^\s*-/g, "HCO₃⁻")
-    .replace(/\bCO_?2\b/g, "CO₂")
-    .replace(/\bO_?2\b/g, "O₂")
-    .replace(/\bH_?2O\b/g, "H₂O")
-    .replace(/\bNH_?3\b/g, "NH₃")
-    .replace(/\bH_?\+\b/g, "H⁺")
-    .replace(/[ \t]{2,}/g, " ")
-    .trim();
-}
-
 function StudyResult({ content, kind }) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
@@ -771,19 +720,14 @@ function StudyResult({ content, kind }) {
   }
 
   // Affichage habituel des résumés et explications.
-  const lines = cleanScientificText(content).split("\n");
+  const lines = String(content || "")
+    .replace(/\r/g, "")
+    .split("\n");
 
   const blocks = [];
   let paragraph = [];
   let list = [];
   let listType = "";
-
-  const isTableSeparator = line =>
-    /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?$/.test(line);
-
-  const splitTableRow = line =>
-    line.trim().replace(/^\|/, "").replace(/\|$/, "")
-      .split("|").map(cell => cell.trim());
 
   const flushParagraph = () => {
     if (paragraph.length) {
@@ -808,41 +752,16 @@ function StudyResult({ content, kind }) {
   };
 
   const inline = value =>
-    cleanScientificText(value)
-      .split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g)
-      .map((part, i) =>
-        part.startsWith("**") && part.endsWith("**")
-          ? <strong key={i}>{part.slice(2, -2)}</strong>
-          : part.startsWith("`") && part.endsWith("`")
-            ? <code key={i}>{part.slice(1, -1)}</code>
-            : part.startsWith("*") && part.endsWith("*")
-              ? <em key={i}>{part.slice(1, -1)}</em>
-              : part
-      );
+    value.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, i) =>
+      part.startsWith("**") && part.endsWith("**")
+        ? <strong key={i}>{part.slice(2, -2)}</strong>
+        : part.startsWith("`") && part.endsWith("`")
+          ? <code key={i}>{part.slice(1, -1)}</code>
+          : part
+    );
 
-  lines.forEach((raw, index) => {
+  lines.forEach(raw => {
     const line = raw.trim();
-
-    // Tableau Markdown : ligne d'en-tête suivie d'un séparateur |---|.
-    if (line.includes("|") && index + 1 < lines.length &&
-        isTableSeparator(lines[index + 1].trim())) {
-      flushParagraph();
-      flushList();
-      const headers = splitTableRow(line);
-      const rows = [];
-      let rowIndex = index + 2;
-      while (rowIndex < lines.length && lines[rowIndex].includes("|") &&
-             lines[rowIndex].trim()) {
-        rows.push(splitTableRow(lines[rowIndex]));
-        rowIndex++;
-      }
-      blocks.push({ type: "table", headers, rows });
-      // Ignore les lignes du tableau déjà consommées.
-      for (let skip = index + 1; skip < rowIndex; skip++) {
-        lines[skip] = "";
-      }
-      return;
-    }
 
     if (!line) {
       flushParagraph();
@@ -915,19 +834,6 @@ function StudyResult({ content, kind }) {
               <li key={j}>{inline(item)}</li>
             ))}
           </ol>
-        ) : block.type === "table" ? (
-          <div className="study-table-wrap" key={i}>
-            <table className="study-table">
-              <thead><tr>{block.headers.map((cell, j) =>
-                <th key={j}>{inline(cell)}</th>
-              )}</tr></thead>
-              <tbody>{block.rows.map((row, j) => (
-                <tr key={j}>{block.headers.map((_, k) =>
-                  <td key={k}>{inline(row[k] || "—")}</td>
-                )}</tr>
-              ))}</tbody>
-            </table>
-          </div>
         ) : (
           <ul key={i}>
             {block.items.map((item, j) => (
@@ -2672,7 +2578,7 @@ const response = await fetch("/api/ia", {
                 "Sixième année"
               ].map((year, index) => (
                 <button
-                  className="subject-card"
+                  className="subject-card year-card"
                   key={year}
                   onClick={() => {
                     setSelectedYear(index + 1);
@@ -2715,16 +2621,16 @@ const response = await fetch("/api/ia", {
 
                 return (
                   <button
-                    className="subject-card"
+                    className="subject-card semester-card"
                     key={semesterNumber}
                     onClick={() =>
                       setSelectedSemester(semesterNumber)
                     }
                   >
                     <IconTile
-                      icon={BookMarked}
-                      color="#2563EB"
-                      background="#EAF1FF"
+                      icon={Layers}
+                      color="#FFFFFF"
+                      background="rgba(255,255,255,0.16)"
                     />
 
                     <h3>Semestre {semesterNumber}</h3>
@@ -2895,7 +2801,7 @@ const response = await fetch("/api/ia", {
               description="Aucune leçon ne correspond à cette recherche."
             />
           ) : (
-            <div className="lesson-list">
+            <div className="lesson-list lesson-grid">
               {filteredCourses
                 .filter(course =>
                   course.matiere_id === selectedSubject.id ||
@@ -4431,6 +4337,153 @@ onChange={e => {
           transition: .2s;
         }
 
+        /* Cartes illustrées : années et semestres */
+        .year-card, .semester-card {
+          isolation: isolate;
+          overflow: hidden;
+          min-height: 190px;
+          border: 0;
+          border-radius: 20px;
+          padding: 22px;
+          color: #FFFFFF;
+          text-align: left;
+          box-shadow: 0 12px 28px rgba(15, 40, 65, .16);
+          cursor: pointer;
+        }
+
+        .year-card {
+          background: linear-gradient(145deg, #075B49 0%, #087B60 52%, #123E43 100%);
+        }
+
+        .semester-card {
+          background: linear-gradient(145deg, #174C83 0%, #087F8C 55%, #173B58 100%);
+        }
+
+        .year-card:nth-child(2) { background: linear-gradient(145deg,#5B3B85,#8A4E83 55%,#382C58); }
+        .year-card:nth-child(3) { background: linear-gradient(145deg,#8A5420,#B47A25 55%,#51391F); }
+        .year-card:nth-child(4) { background: linear-gradient(145deg,#145D70,#168D9B 55%,#173F5B); }
+        .year-card:nth-child(5) { background: linear-gradient(145deg,#783C53,#A94E65 55%,#492C4B); }
+        .year-card:nth-child(6) { background: linear-gradient(145deg,#365C39,#648B42 55%,#263F39); }
+
+        .semester-card:nth-child(2) {
+          background: linear-gradient(145deg,#70417D,#A44E83 55%,#452E60);
+        }
+
+        .year-card::before, .semester-card::before {
+          content: "";
+          position: absolute;
+          z-index: -1;
+          width: 170px;
+          height: 170px;
+          right: -38px;
+          top: 22px;
+          border: 1px solid rgba(255,255,255,.25);
+          border-radius: 50%;
+          box-shadow: 0 0 0 17px rgba(255,255,255,.045),
+                      0 0 0 36px rgba(255,255,255,.035);
+        }
+
+        .year-card::after, .semester-card::after {
+          content: "✦";
+          position: absolute;
+          right: 24px;
+          top: 23px;
+          color: rgba(255,255,255,.75);
+          font-size: 25px;
+        }
+
+        .year-card .icon-tile, .semester-card .icon-tile {
+          border: 1px solid rgba(255,255,255,.22);
+          border-radius: 14px;
+          backdrop-filter: blur(8px);
+        }
+
+        .year-card h3, .semester-card h3 {
+          position: relative;
+          z-index: 1;
+          margin: 25px 0 7px;
+          color: #FFFFFF;
+          font-size: 19px;
+          font-weight: 800;
+          text-shadow: 0 2px 8px rgba(0,0,0,.16);
+        }
+
+        .year-card p, .semester-card p {
+          position: relative;
+          z-index: 1;
+          margin: 0;
+          color: rgba(255,255,255,.82);
+          font-size: 12px;
+          font-weight: 600;
+        }
+
+        .year-card:hover, .semester-card:hover {
+          transform: translateY(-5px);
+          box-shadow: 0 18px 34px rgba(15,40,65,.23);
+        }
+
+        /* Matières et cours */
+        .subject-card {
+          border-radius: 18px;
+          box-shadow: 0 7px 20px rgba(23,43,67,.055);
+        }
+
+        .lesson-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 14px;
+        }
+
+        .lesson-grid .lesson-card {
+          position: relative;
+          min-width: 0;
+          min-height: 190px;
+          padding: 19px;
+          border: 1px solid #E5ECF3;
+          border-radius: 17px;
+          background: linear-gradient(145deg,#FFFFFF,#F5F9FC);
+          box-shadow: 0 7px 20px rgba(23,43,67,.06);
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 12px;
+          transition: transform .2s ease, box-shadow .2s ease;
+        }
+
+        .lesson-grid .lesson-card:hover {
+          transform: translateY(-3px);
+          box-shadow: 0 13px 26px rgba(23,43,67,.11);
+        }
+
+        .lesson-grid .lesson-info {
+          width: 100%;
+          flex: 1;
+        }
+
+        .lesson-grid .lesson-info h3 {
+          font-size: 14px;
+          line-height: 1.45;
+          color: #17365D;
+        }
+
+        .lesson-grid .lesson-info p {
+          font-size: 11px;
+          line-height: 1.5;
+          overflow-wrap: anywhere;
+        }
+
+        .lesson-grid .lesson-actions {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          width: 100%;
+        }
+
+        .lesson-grid .lesson-actions button {
+          flex: 1;
+          min-width: 0;
+        }
+
         .subject-main {
           display: block;
           width: 100%;
@@ -4685,23 +4738,14 @@ onChange={e => {
         .study-result li { margin:5px 0; padding-left:3px; }
         .study-result strong { color:#172B43; font-weight:800; }
         .study-result code { padding:2px 5px; border-radius:5px; background:#E2E8F0; }
-        .study-result em { color:#475569; }
-        .study-table-wrap { width:100%; overflow-x:auto; margin:16px 0 20px; border:1px solid #DCE5EF; border-radius:12px; background:#FFFFFF; }
-        .study-table { width:100%; border-collapse:collapse; min-width:420px; font-size:13px; line-height:1.55; }
-        .study-table th { padding:12px 14px; text-align:left; color:#17365D; background:#EAF2FF; font-weight:800; border-bottom:1px solid #D8E4F3; }
-        .study-table td { padding:11px 14px; border-bottom:1px solid #E9EEF5; vertical-align:top; }
-        .study-table tr:last-child td { border-bottom:0; }
-        .study-table tbody tr:nth-child(even) { background:#F8FAFC; }
-        .study-result h2:first-of-type { margin-top:10px; }
-        .study-result li::marker { color:#2563EB; font-weight:800; }
-        .dark-mode .study-table-wrap { background:#172538; border-color:#334155; }
-        .dark-mode .study-table th { color:#DBEAFE; background:#243D5C; border-color:#334155; }
-        .dark-mode .study-table td { border-color:#334155; }
-        .dark-mode .study-table tbody tr:nth-child(even) { background:#1D3047; }
-        .dark-mode .study-result em { color:#CBD5E1; }
         .study-flashcards { border-top:3px solid #8B5CF6; }
         .study-resume { border-top:3px solid #2563EB; }
         .study-chat { border-top:3px solid #06B6D4; }
+        .dark-mode .lesson-grid .lesson-card {
+          background: linear-gradient(145deg,#192A3C,#1B3045);
+          border-color: #334B63;
+        }
+        .dark-mode .lesson-grid .lesson-info h3 { color: #E5EEF8; }
         .dark-mode .study-result { background:#172538; border-color:#334155; color:#D5DFEA; }
         .dark-mode .study-result h2,.dark-mode .study-result strong { color:#F1F5F9; }
         .dark-mode .study-result h3 { color:#7CB7FF; }
@@ -5071,7 +5115,31 @@ onChange={e => {
           .stat-card strong { font-size: 19px; }
           .stat-card span { font-size: 10px; }
 
-          .tools-grid, .subjects-grid, .exams-grid, .admin-grid {
+          .tools-grid, .exams-grid, .admin-grid {
+            grid-template-columns: 1fr;
+          }
+
+          .subjects-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 11px;
+          }
+
+          .year-card, .semester-card {
+            min-height: 165px;
+            padding: 15px;
+            border-radius: 16px;
+          }
+
+          .year-card h3, .semester-card h3 {
+            font-size: 15px;
+            margin-top: 20px;
+          }
+
+          .year-card p, .semester-card p {
+            font-size: 10px;
+          }
+
+          .lesson-grid {
             grid-template-columns: 1fr;
           }
 
