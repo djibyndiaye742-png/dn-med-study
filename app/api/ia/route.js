@@ -92,7 +92,7 @@ Réponds UNIQUEMENT en JSON valide, sans Markdown ni texte avant/après, avec ce
  "synthese":"Synthèse finale claire",
  "questions_finales":[{"question":"...","reponse":"..."}]
 }
-Prévois 6 à 12 séquences selon la longueur réelle du document. Ne réduis pas un long cours à quelques lignes. Si le document est trop long pour être traité complètement, indique-le explicitement dans le champ synthese et ne prétends pas avoir tout couvert.`
+Prévois 6 à 12 séquences selon la longueur réelle du document. Ne réduis pas un long cours à quelques lignes. Si le document est trop long pour être traité complètement, indique-le explicitement dans le champ synthese et ne prétends pas avoir tout couvert.`,
 
   chat: null
 };
