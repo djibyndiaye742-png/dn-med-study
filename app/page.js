@@ -1158,6 +1158,14 @@ const [selectedSemester, setSelectedSemester] = useState(null);
     correctionUrl: ""
   });
 
+  const [templateSubjectId, setTemplateSubjectId] = useState("");
+  const [templateFile, setTemplateFile] = useState(null);
+  const [templateBusy, setTemplateBusy] = useState(false);
+  const [generatedSubjectId, setGeneratedSubjectId] = useState("");
+  const [generatedCount, setGeneratedCount] = useState("3");
+  const [generatedExams, setGeneratedExams] = useState([]);
+  const [generatingExams, setGeneratingExams] = useState(false);
+
   const [aiFile, setAiFile] = useState(null);
   const [aiResult, setAiResult] = useState("");
   const [aiResultAction, setAiResultAction] = useState("");
@@ -1748,6 +1756,88 @@ async function ajouterLecon(e) {
     setBusy(false);
     setUploading(false);
   }
+  }
+
+  /* CONFIGURER LE MODÈLE PERMANENT D'EXAMEN */
+  async function configurerModeleExamen(e) {
+    e.preventDefault();
+    if (!isAdmin) return;
+    if (!templateSubjectId || !templateFile) {
+      return alert("Sélectionne une matière et ajoute son ancien sujet PDF.");
+    }
+    if (templateFile.type !== "application/pdf") {
+      return alert("Le sujet de référence doit être au format PDF.");
+    }
+
+    setTemplateBusy(true);
+    try {
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !session?.access_token) throw new Error("Reconnecte-toi à ton compte administrateur.");
+
+      const formData = new FormData();
+      formData.append("action", "configure");
+      formData.append("subjectId", templateSubjectId);
+      formData.append("reference", templateFile);
+
+      const response = await fetch("/api/examens", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.access_token}` },
+        body: formData
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Impossible d'enregistrer le modèle.");
+
+      const subject = subjects.find(item => item.id === templateSubjectId);
+      alert(data.message || `Modèle enregistré pour ${subject?.nom || "la matière"}.`);
+      setTemplateSubjectId("");
+      setTemplateFile(null);
+      setModal("");
+    } catch (error) {
+      console.error("Configuration du modèle :", error);
+      alert(error.message || "Erreur pendant l'enregistrement du modèle.");
+    } finally {
+      setTemplateBusy(false);
+    }
+  }
+
+  /* GÉNÉRER PLUSIEURS EXAMENS À PARTIR DU PROGRAMME COMPLET */
+  async function genererExamens() {
+    if (!generatedSubjectId) return alert("Sélectionne une matière.");
+    if (!user) {
+      alert("Connecte-toi pour générer des examens.");
+      window.location.href = "/connexion";
+      return;
+    }
+
+    setGeneratingExams(true);
+    setGeneratedExams([]);
+    try {
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !session?.access_token) throw new Error("Reconnecte-toi pour continuer.");
+
+      const response = await fetch("/api/examens", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({
+          action: "generate",
+          subjectId: generatedSubjectId,
+          count: Number(generatedCount)
+        })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "La génération a échoué.");
+
+      setGeneratedExams(data.exams || []);
+      alert(data.message || "Les examens ont été générés.");
+    } catch (error) {
+      console.error("Génération des examens :", error);
+      alert(error.message || "Erreur pendant la génération des examens.");
+    } finally {
+      setGeneratingExams(false);
+    }
   }
 
   /* AJOUTER UN EXAMEN */
@@ -2900,6 +2990,69 @@ const response = await fetch("/api/ia", {
                   }
                 />
 
+                <div className="settings-card" style={{ marginBottom: 20 }}>
+                  <div className="settings-row" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
+                    <div style={{ flex: "1 1 230px" }}>
+                      <strong>Générer des examens blancs</strong>
+                      <p>Les sujets sont créés à partir de tous les cours PDF de la matière et respectent le modèle enregistré par l'administrateur.</p>
+                    </div>
+                    <label className="field" style={{ flex: "1 1 210px" }}>
+                      <span>Matière</span>
+                      <select value={generatedSubjectId} onChange={e => setGeneratedSubjectId(e.target.value)}>
+                        <option value="">Sélectionner une matière</option>
+                        {subjects.map(subject => <option key={subject.id} value={subject.id}>{subject.nom} — {subject.niveau || ""}</option>)}
+                      </select>
+                    </label>
+                    <label className="field" style={{ flex: "0 1 130px" }}>
+                      <span>Nombre de sujets</span>
+                      <select value={generatedCount} onChange={e => setGeneratedCount(e.target.value)}>
+                        {[1, 2, 3, 4, 5].map(value => <option key={value} value={value}>{value} examen{value > 1 ? "s" : ""}</option>)}
+                      </select>
+                    </label>
+                    <button className="primary-button" type="button" onClick={genererExamens} disabled={generatingExams}>
+                      {generatingExams ? "Génération en cours..." : "Générer"}
+                    </button>
+                  </div>
+                  {generatingExams && <p style={{ marginTop: 12, color: "#2563EB", fontSize: 13 }}>Analyse du programme complet et création de sujets différents. Cela peut prendre quelques instants.</p>}
+                </div>
+
+                {generatedExams.length > 0 && (
+                  <div className="generated-exam-list" style={{ marginBottom: 24 }}>
+                    <SectionTitle eyebrow="NOUVEAUX SUJETS" title={`${generatedExams.length} examen(s) généré(s)`} description="Les corrigés sont accessibles sous chaque sujet." />
+                    {generatedExams.map((exam, index) => {
+                      const questions = exam.questions || (exam.sections || []).flatMap(section => section.questions || []);
+                      return (
+                        <article className="exam-card" key={`${exam.title || "exam"}-${index}`} style={{ marginBottom: 16 }}>
+                          <div className="exam-top"><IconTile icon={FileCheck} color="#2563EB" background="#EAF1FF" /><span className="exam-year">Sujet inédit {index + 1}</span></div>
+                          <h3>{exam.title || `Examen blanc ${index + 1}`}</h3>
+                          <p>{exam.instructions || "Consignes de l'épreuve"}</p>
+                          <div className="exam-details"><span>Durée : {exam.duration || "Selon le modèle"}</span><span>Barème : {exam.total_points ?? "Selon le modèle"} points</span></div>
+                          {(exam.sections || []).map((section, sectionIndex) => (
+                            <section key={sectionIndex} style={{ marginTop: 18 }}>
+                              <h4>{section.title || `Partie ${sectionIndex + 1}`}</h4>
+                              {(section.questions || []).map((question, qIndex) => (
+                                <div key={qIndex} style={{ padding: "12px 0", borderTop: "1px solid #E9EEF4" }}>
+                                  <strong>{question.number || qIndex + 1}. {question.question || question.enonce}</strong>
+                                  {question.options && <ul>{Object.entries(question.options).map(([letter, option]) => <li key={letter}><b>{letter}.</b> {option}</li>)}</ul>}
+                                  <details style={{ marginTop: 8 }}><summary style={{ cursor: "pointer", color: "#2563EB", fontWeight: 700 }}>Voir le corrigé</summary><p><b>Réponse : </b>{(question.correct_answers || question.correctAnswers || []).join(", ") || "Voir explication"}</p><p>{question.correction || question.explanation || ""}</p></details>
+                                </div>
+                              ))}
+                            </section>
+                          ))}
+                          {!(exam.sections || []).length && questions.map((question, qIndex) => (
+                            <div key={qIndex} style={{ padding: "12px 0", borderTop: "1px solid #E9EEF4" }}>
+                              <strong>{question.number || qIndex + 1}. {question.question || question.enonce}</strong>
+                              {question.options && <ul>{Object.entries(question.options).map(([letter, option]) => <li key={letter}><b>{letter}.</b> {option}</li>)}</ul>}
+                              <details style={{ marginTop: 8 }}><summary style={{ cursor: "pointer", color: "#2563EB", fontWeight: 700 }}>Voir le corrigé</summary><p><b>Réponse : </b>{(question.correct_answers || question.correctAnswers || []).join(", ")}</p><p>{question.correction || question.explanation || ""}</p></details>
+                            </div>
+                          ))}
+                          <button className="outline-button" type="button" onClick={() => window.print()} style={{ marginTop: 14 }}><Download size={15} /> Imprimer / Enregistrer en PDF</button>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+
                 <div className="filter-panel">
 
                   <div className="search-box">
@@ -3367,6 +3520,16 @@ const response = await fetch("/api/ia", {
                     <ChevronRight size={20} />
                   </button>
 
+                  <button
+                    className="admin-card"
+                    onClick={() => setModal("exam-template")}
+                  >
+                    <IconTile icon={ClipboardList} color="#0891B2" background="#E4F7FB" />
+                    <h3>Modèle d'examen par matière</h3>
+                    <p>Enregistrer une seule fois un ancien sujet pour définir uniquement la forme des futurs examens.</p>
+                    <ChevronRight size={20} />
+                  </button>
+
                 </div>
               </>
             )}
@@ -3521,6 +3684,33 @@ const response = await fetch("/api/ia", {
         </nav>
 
       </div>
+
+      {/* =========================================
+          MODÈLE PERMANENT D'EXAMEN
+      ========================================= */}
+      {modal === "exam-template" && (
+        <Modal title="Configurer le modèle d'examen" onClose={() => setModal("")}>
+          <form className="modal-form" onSubmit={configurerModeleExamen}>
+            <p style={{ fontSize: 13, lineHeight: 1.6, color: "#64748B" }}>
+              Ajoute un ancien sujet une seule fois pour cette matière. L'IA en extrait uniquement la structure, les types de questions, les consignes, la durée et le barème. Le contenu scientifique de ce sujet ne sera pas réutilisé.
+            </p>
+            <SelectField
+              label="Matière concernée"
+              value={templateSubjectId}
+              onChange={setTemplateSubjectId}
+              options={subjects.map(subject => ({ value: subject.id, label: `${subject.nom} — ${subject.niveau || "Niveau non précisé"}` }))}
+            />
+            <label className="field">
+              <span>Ancien sujet de référence (PDF, 4 Mo maximum)</span>
+              <input type="file" accept="application/pdf,.pdf" onChange={e => setTemplateFile(e.target.files?.[0] || null)} required />
+            </label>
+            {templateFile && <div className="file-selected"><FileCheck size={16} />{templateFile.name}</div>}
+            <button className="primary-button full-button" type="submit" disabled={templateBusy}>
+              {templateBusy ? "Analyse et enregistrement..." : "Enregistrer le modèle de cette matière"}
+            </button>
+          </form>
+        </Modal>
+      )}
 
       {/* =========================================
           MODALE : CRÉER UNE MATIÈRE
