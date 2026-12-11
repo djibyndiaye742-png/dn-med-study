@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
 import { OfficeParser } from "officeparser";
+import { toMarkdown } from "@mdgate/ppt";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -9,6 +10,11 @@ export const maxDuration = 60;
 const ADMIN_EMAIL = "djibyndiaye742@gmail.com";
 const BUCKET = "cours-pdf";
 const MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+
+const MAX_DOCUMENTS = 30;
+const MAX_TOTAL_BYTES = 28 * 1024 * 1024;
+const MAX_TEXT_PER_POWERPOINT = 100000;
+const MAX_TOTAL_POWERPOINT_TEXT = 300000;
 
 const b2 = new S3Client({
   endpoint: process.env.B2_ENDPOINT,
@@ -161,7 +167,9 @@ async function authenticate(request) {
   };
 }
 
-/* LIRE UN PDF DEPUIS BACKBLAZE */
+/* =========================================
+   LECTURE D'UN PDF DEPUIS BACKBLAZE
+========================================= */
 
 async function readPdfFromBackblaze(storageKey) {
   if (
@@ -204,7 +212,9 @@ async function readPdfFromBackblaze(storageKey) {
   return buffer;
 }
 
-/* IDENTIFIER LE FORMAT D'UN COURS */
+/* =========================================
+   IDENTIFIER L'EXTENSION D'UN DOCUMENT
+========================================= */
 
 function getCourseExtension(url, title) {
   const titleMatch = String(title || "").match(/\.([a-z0-9]+)$/i);
@@ -213,40 +223,86 @@ function getCourseExtension(url, title) {
     return titleMatch[1].toLowerCase();
   }
 
-  try {
-    const pathname = new URL(url).pathname;
-    const urlMatch = pathname.match(/\.([a-z0-9]+)$/i);
+  const cleanUrl = String(url || "").split(/[?#]/)[0];
 
-    return urlMatch ? urlMatch[1].toLowerCase() : "";
-  } catch {
-    return "";
-  }
+  const urlMatch = cleanUrl.match(/\.([a-z0-9]+)$/i);
+
+  return urlMatch ? urlMatch[1].toLowerCase() : "";
 }
 
-/* LIRE UN COURS PDF OU POWERPOINT */
+/* =========================================
+   TÉLÉCHARGER UN DOCUMENT
+   HTTPS OU BACKBLAZE B2
+========================================= */
 
-async function readCourseFromUrl(url, title) {
-  if (!url || !/^https:\/\//i.test(url)) {
+async function downloadCourse(url, title) {
+  let buffer;
+
+  if (/^b2:\/\//i.test(url || "")) {
+    const storageKey = url.replace(/^b2:\/\//i, "");
+
+    if (
+      !storageKey.startsWith("courses/") ||
+      storageKey.includes("..")
+    ) {
+      throw new Error(`Clé Backblaze invalide pour « ${title} ».`);
+    }
+
+    if (
+      !process.env.B2_ENDPOINT ||
+      !process.env.B2_REGION ||
+      !process.env.B2_KEY_ID ||
+      !process.env.B2_APPLICATION_KEY ||
+      !process.env.B2_BUCKET
+    ) {
+      throw new Error("Configuration Backblaze incomplète dans Vercel.");
+    }
+
+    const result = await b2.send(
+      new GetObjectCommand({
+        Bucket: process.env.B2_BUCKET,
+        Key: storageKey
+      })
+    );
+
+    if (!result.Body) {
+      throw new Error(`Impossible de lire « ${title} » sur Backblaze.`);
+    }
+
+    const bytes = await result.Body.transformToByteArray();
+    buffer = Buffer.from(bytes);
+
+  } else if (/^https:\/\//i.test(url || "")) {
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(18000)
+    });
+
+    if (!response.ok) {
+      throw new Error(`Impossible de télécharger « ${title} ».`);
+    }
+
+    buffer = Buffer.from(await response.arrayBuffer());
+
+  } else {
     throw new Error(`Lien invalide pour le cours « ${title} ».`);
   }
-
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(18000)
-  });
-
-  if (!response.ok) {
-    throw new Error(`Impossible de télécharger le cours « ${title} ».`);
-  }
-
-  const buffer = Buffer.from(await response.arrayBuffer());
 
   if (!buffer.length) {
     throw new Error(`Le document « ${title} » est vide.`);
   }
 
+  return buffer;
+}
+
+/* =========================================
+   LECTURE DES PDF ET POWERPOINT
+========================================= */
+
+async function readCourseDocument(url, title) {
+  const buffer = await downloadCourse(url, title);
   const extension = getCourseExtension(url, title);
 
-  /* FORMAT PDF */
+  /* PDF */
 
   if (
     extension === "pdf" ||
@@ -262,24 +318,48 @@ async function readCourseFromUrl(url, title) {
     };
   }
 
-  /* ANCIEN FORMAT POWERPOINT */
+  /* ANCIEN POWERPOINT .PPT */
 
   if (extension === "ppt") {
-    throw new Error(
-      `Le cours « ${title} » est au format .ppt. Enregistre-le au format .pptx pour pouvoir l'utiliser dans la génération des examens.`
-    );
+    try {
+      const markdown = await toMarkdown(buffer);
+      const text = String(markdown || "").trim();
+
+      if (!text) {
+        throw new Error("Aucun texte exploitable dans les diapositives.");
+      }
+
+      if (text.length > MAX_TEXT_PER_POWERPOINT) {
+        throw new Error("Le contenu dépasse la limite autorisée.");
+      }
+
+      return {
+        type: "powerpoint",
+        text
+      };
+
+    } catch (error) {
+      throw new Error(
+        `Impossible de lire l'ancien PowerPoint « ${title} » : ${error.message}`
+      );
+    }
   }
 
-  /* FORMAT POWERPOINT PPTX */
+  /* POWERPOINT RÉCENT ET FORMATS APPARENTÉS */
+
+  const powerpointExtensions = [
+    "pptx",
+    "pptm",
+    "ppsx",
+    "ppsm",
+    "potx",
+    "potm"
+  ];
 
   if (
-    extension === "pptx" ||
+    powerpointExtensions.includes(extension) ||
     buffer.subarray(0, 2).toString() === "PK"
   ) {
-    if (buffer.subarray(0, 2).toString() !== "PK") {
-      throw new Error(`Le PowerPoint « ${title} » est invalide.`);
-    }
-
     try {
       const ast = await OfficeParser.parseOffice(buffer);
       const extracted = await ast.to("text");
@@ -294,28 +374,30 @@ async function readCourseFromUrl(url, title) {
         throw new Error("Aucun texte exploitable dans les diapositives.");
       }
 
-      if (text.length > 100000) {
-        throw new Error(
-          `Le contenu du PowerPoint « ${title} » est trop volumineux. Réduis le nombre de diapositives ou divise le document.`
-        );
+      if (text.length > MAX_TEXT_PER_POWERPOINT) {
+        throw new Error("Le contenu dépasse la limite autorisée.");
       }
 
       return {
-        type: "pptx",
+        type: "powerpoint",
         text
       };
 
     } catch (error) {
       throw new Error(
-        `Impossible d'extraire le contenu du PowerPoint « ${title} » : ${error.message}`
+        `Impossible de lire le PowerPoint « ${title} » : ${error.message}`
       );
     }
   }
 
   throw new Error(
-    `Le format du document « ${title} » n'est pas pris en charge. Utilise un PDF ou un PowerPoint .pptx.`
+    `Le document « ${title} » n'est pas reconnu. Utilise un PDF ou un PowerPoint pris en charge.`
   );
 }
+
+/* =========================================
+   ROUTE PRINCIPALE
+========================================= */
 
 export async function POST(request) {
   try {
@@ -348,7 +430,9 @@ export async function POST(request) {
       return jsonError("Sélectionne une matière.");
     }
 
-    /* CONFIGURER LE MODÈLE D'EXAMEN */
+    /* =====================================
+       CONFIGURER LE MODÈLE D'EXAMEN
+    ===================================== */
 
     if (action === "configure") {
       if (!auth.isAdmin) {
@@ -471,7 +555,9 @@ Ne cite aucune question du sujet.`;
       });
     }
 
-    /* GÉNÉRER LES EXAMENS */
+    /* =====================================
+       GÉNÉRER LES EXAMENS
+    ===================================== */
 
     if (action === "generate") {
       const count = Math.max(1, Math.min(5, Number(body?.count) || 1));
@@ -521,28 +607,29 @@ Ne cite aucune question du sujet.`;
         );
       }
 
-      if (programCourses.length > 30) {
+      if (programCourses.length > MAX_DOCUMENTS) {
         return jsonError(
-          `Cette matière contient ${programCourses.length} documents. La génération accepte jusqu'à 30 documents par sujet.`,
+          `Cette matière contient ${programCourses.length} documents. La génération accepte jusqu'à ${MAX_DOCUMENTS} documents par sujet.`,
           413
         );
       }
 
       const documentParts = [];
+
       let totalBytes = 0;
-      let powerpointCount = 0;
-      let pdfCount = 0;
       let totalExtractedText = 0;
+      let pdfCount = 0;
+      let powerpointCount = 0;
 
       for (const course of programCourses) {
         const title = course.titre || "Cours sans titre";
         const url = course.pdf_url || course.url;
 
-        const document = await readCourseFromUrl(url, title);
+        const document = await readCourseDocument(url, title);
 
         totalBytes += document.buffer?.length || 0;
 
-        if (totalBytes > 28 * 1024 * 1024) {
+        if (totalBytes > MAX_TOTAL_BYTES) {
           return jsonError(
             "Le volume total des documents dépasse 28 Mo. Réduis la taille des fichiers ou divise les documents.",
             413
@@ -564,13 +651,13 @@ Ne cite aucune question du sujet.`;
           });
         }
 
-        if (document.type === "pptx") {
+        if (document.type === "powerpoint") {
           powerpointCount++;
           totalExtractedText += document.text.length;
 
-          if (totalExtractedText > 300000) {
+          if (totalExtractedText > MAX_TOTAL_POWERPOINT_TEXT) {
             return jsonError(
-              "Le texte extrait des PowerPoint est trop volumineux. Divise les présentations en plusieurs documents pour continuer.",
+              "Le texte total des PowerPoint dépasse la limite autorisée. Divise les présentations en plusieurs documents.",
               413
             );
           }
@@ -581,6 +668,8 @@ ${document.text}`
           });
         }
       }
+
+      /* RÉCUPÉRER LES ANCIENS EXAMENS */
 
       const { data: previous } = await auth.admin
         .from("generated_exams")
@@ -597,6 +686,8 @@ ${document.text}`
         .filter(Boolean)
         .slice(0, 80);
 
+      /* CONSIGNES DE GÉNÉRATION */
+
       const generationPrompt = `Tu es un jury universitaire expérimenté de la FMPOS.
 Tu dois créer ${count} sujet(s) d'examen entièrement inédit(s) pour la matière « ${subject.nom} » (${subject.niveau || "niveau non précisé"}, ${subject.filiere || "filière non précisée"}, ${subject.universite || "université non précisée"}).
 
@@ -607,8 +698,11 @@ RÈGLE ABSOLUE SUR LA RÉFÉRENCE :
 ce profil décrit uniquement la présentation, les consignes, la structure, le type de questions, la durée et le barème. Ne déduis aucun contenu scientifique de l'ancien sujet. N'en reproduis aucune question.
 
 SOURCE DU FOND :
-les documents joints constituent le programme à évaluer. Ils comprennent des PDF et des présentations PowerPoint dont le texte des diapositives a été extrait.
-Utilise toutes les parties et répartis les questions de façon équilibrée sur l'ensemble des cours. N'invente pas de notions absentes des documents.
+les documents joints constituent le programme à évaluer.
+Ils comprennent des PDF et des présentations PowerPoint.
+Le texte des diapositives PowerPoint a été extrait et ajouté au contenu.
+Utilise toutes les parties et répartis les questions de façon équilibrée sur l'ensemble des cours.
+N'invente pas de notions absentes des documents.
 Les titres des documents permettent d'identifier les cours auxquels appartient leur contenu.
 
 ANTI-RÉPÉTITION :
@@ -677,6 +771,8 @@ Retourne exactement ${count} examens. Ne mets aucun texte hors JSON.`;
         );
       }
 
+      /* ENREGISTRER LES EXAMENS */
+
       const records = generated.exams.map((exam, index) => ({
         subject_id: subjectId,
         subject_name: subject.nom,
@@ -697,7 +793,7 @@ Retourne exactement ${count} examens. Ne mets aucun texte hors JSON.`;
         subject: subject.nom,
         exams: generated.exams,
         message:
-          `${count} examen(s) généré(s) à partir de ${programCourses.length} cours : ${pdfCount} PDF et ${powerpointCount} PowerPoint.`
+          `${count} examen(s) généré(s) à partir de ${programCourses.length} documents : ${pdfCount} PDF et ${powerpointCount} PowerPoint.`
       });
     }
 
@@ -711,4 +807,4 @@ Retourne exactement ${count} examens. Ne mets aucun texte hors JSON.`;
       500
     );
   }
-        }
+  }
