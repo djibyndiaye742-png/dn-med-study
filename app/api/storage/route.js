@@ -6,6 +6,7 @@ import {
   S3Client,
   PutObjectCommand,
   GetObjectCommand,
+  GetBucketCorsCommand,
   PutBucketCorsCommand
 } from "@aws-sdk/client-s3";
 
@@ -14,7 +15,9 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 export const runtime = "nodejs";
 
 const ADMIN_EMAIL = "djibyndiaye742@gmail.com";
-const MAX_FILE_SIZE = 100 * 1024 * 1024; // 100 Mo
+const MAX_FILE_SIZE = 100 * 1024 * 1024;
+
+const APP_ORIGIN = "https://dn-med-study.vercel.app";
 
 const FORMATS = {
   pdf: "application/pdf",
@@ -91,9 +94,7 @@ async function authenticate(request) {
     };
   }
 
-  return {
-    user: data.user
-  };
+  return { user: data.user };
 }
 
 function getBucket() {
@@ -106,9 +107,77 @@ function getBucket() {
   return bucket;
 }
 
+// CONFIGURATION AUTOMATIQUE CORS
+async function ensureB2Cors(s3, bucket) {
+  let existingRules = [];
+
+  try {
+    const result = await s3.send(
+      new GetBucketCorsCommand({
+        Bucket: bucket
+      })
+    );
+
+    existingRules = result.CORSRules || [];
+
+  } catch (error) {
+    const errorCode =
+      error?.name ||
+      error?.Code ||
+      error?.code ||
+      "";
+
+    const statusCode =
+      error?.$metadata?.httpStatusCode;
+
+    const noCorsConfiguration =
+      errorCode === "NoSuchCORSConfiguration" ||
+      statusCode === 404;
+
+    if (!noCorsConfiguration) {
+      throw error;
+    }
+  }
+
+  const ruleAlreadyExists = existingRules.some(rule => {
+    const origins = rule.AllowedOrigins || [];
+    const methods = rule.AllowedMethods || [];
+    const headers = rule.AllowedHeaders || [];
+
+    return (
+      origins.includes(APP_ORIGIN) &&
+      methods.includes("PUT") &&
+      (headers.includes("*") || headers.includes("Content-Type"))
+    );
+  });
+
+  if (ruleAlreadyExists) {
+    return;
+  }
+
+  const newRule = {
+    ID: "DN-MED-STUDY-CORS",
+    AllowedOrigins: [APP_ORIGIN],
+    AllowedMethods: ["PUT"],
+    AllowedHeaders: ["*"],
+    MaxAgeSeconds: 3600
+  };
+
+  await s3.send(
+    new PutBucketCorsCommand({
+      Bucket: bucket,
+      CORSConfiguration: {
+        CORSRules: [
+          ...existingRules,
+          newRule
+        ]
+      }
+    })
+  );
+}
+
 export async function POST(request) {
   try {
-    // AUTHENTIFICATION
     const auth = await authenticate(request);
 
     if (auth.error) {
@@ -123,42 +192,23 @@ export async function POST(request) {
     const s3 = getB2Client();
     const bucket = getBucket();
 
-    // CONFIGURATION CORS BACKBLAZE
+    // CONFIGURATION CORS MANUELLE SI NÉCESSAIRE
     if (action === "configure-cors") {
       if (
         (user.email || "").toLowerCase() !== ADMIN_EMAIL.toLowerCase()
       ) {
-        return jsonError(
-          "Accès réservé à l'administrateur.",
-          403
-        );
+        return jsonError("Accès réservé à l'administrateur.", 403);
       }
 
-      await s3.send(
-        new PutBucketCorsCommand({
-          Bucket: bucket,
-          CORSConfiguration: {
-            CORSRules: [
-              {
-                AllowedOrigins: [
-                  "https://dn-med-study.vercel.app"
-                ],
-                AllowedMethods: ["PUT"],
-                AllowedHeaders: ["*"],
-                MaxAgeSeconds: 3600
-              }
-            ]
-          }
-        })
-      );
+      await ensureB2Cors(s3, bucket);
 
       return NextResponse.json({
         success: true,
-        message: "Règle CORS configurée avec succès."
+        message: "Configuration CORS vérifiée avec succès."
       });
     }
 
-    // ENVOI D'UN DOCUMENT
+    // PUBLICATION D'UN DOCUMENT
     if (action === "upload") {
       if (
         (user.email || "").toLowerCase() !== ADMIN_EMAIL.toLowerCase()
@@ -194,6 +244,9 @@ export async function POST(request) {
         );
       }
 
+      // CONFIGURATION CORS AUTOMATIQUE AVANT L'ENVOI
+      await ensureB2Cors(s3, bucket);
+
       const safeName = fileName
         .normalize("NFKD")
         .replace(/[\u0300-\u036f]/g, "")
@@ -219,7 +272,7 @@ export async function POST(request) {
       });
     }
 
-    // TÉLÉCHARGEMENT D'UN DOCUMENT
+    // TÉLÉCHARGEMENT
     if (action === "download") {
       const storageKey = String(body.storageKey || "");
 
@@ -228,10 +281,7 @@ export async function POST(request) {
         storageKey.split("/").includes("..") ||
         storageKey.includes("\\")
       ) {
-        return jsonError(
-          "Clé de document invalide.",
-          400
-        );
+        return jsonError("Clé de document invalide.", 400);
       }
 
       const command = new GetObjectCommand({
