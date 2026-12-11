@@ -1766,46 +1766,99 @@ async function ajouterLecon(e) {
   }
 
   /* CONFIGURER LE MODÈLE PERMANENT D'EXAMEN */
-  async function configurerModeleExamen(e) {
-    e.preventDefault();
-    if (!isAdmin) return;
-    if (!templateSubjectId || !templateFile) {
-      return alert("Sélectionne une matière et ajoute son ancien sujet PDF.");
-    }
-    if (templateFile.type !== "application/pdf") {
-      return alert("Le sujet de référence doit être au format PDF.");
-    }
+async function configurerModeleExamen(e) {
+  e.preventDefault();
 
-    setTemplateBusy(true);
-    try {
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError || !session?.access_token) throw new Error("Reconnecte-toi à ton compte administrateur.");
+  if (!isAdmin) return;
 
-      const formData = new FormData();
-      formData.append("action", "configure");
-      formData.append("subjectId", templateSubjectId);
-      formData.append("reference", templateFile);
-
-      const response = await fetch("/api/examens", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${session.access_token}` },
-        body: formData
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Impossible d'enregistrer le modèle.");
-
-      const subject = subjects.find(item => item.id === templateSubjectId);
-      alert(data.message || `Modèle enregistré pour ${subject?.nom || "la matière"}.`);
-      setTemplateSubjectId("");
-      setTemplateFile(null);
-      setModal("");
-    } catch (error) {
-      console.error("Configuration du modèle :", error);
-      alert(error.message || "Erreur pendant l'enregistrement du modèle.");
-    } finally {
-      setTemplateBusy(false);
-    }
+  if (!templateSubjectId || !templateFile) {
+    return alert("Sélectionne une matière et ajoute son ancien sujet PDF.");
   }
+
+  if (templateFile.type !== "application/pdf") {
+    return alert("Le sujet doit être au format PDF.");
+  }
+
+  setTemplateBusy(true);
+
+  try {
+    const {
+      data: { session },
+      error: sessionError
+    } = await supabase.auth.getSession();
+
+    if (sessionError || !session?.access_token) {
+      throw new Error("Reconnecte-toi à ton compte administrateur.");
+    }
+
+    // 1. Demander une URL de dépôt Backblaze
+    const storageResponse = await fetch("/api/storage", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.access_token}`
+      },
+      body: JSON.stringify({
+        action: "upload",
+        fileName: templateFile.name,
+        contentType: "application/pdf",
+        fileSize: templateFile.size
+      })
+    });
+
+    const storageData = await storageResponse.json();
+
+    if (!storageResponse.ok) {
+      throw new Error(storageData.error || "Erreur Backblaze.");
+    }
+
+    // 2. Envoyer directement le PDF à Backblaze
+    const uploadResponse = await fetch(storageData.uploadUrl, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/pdf"
+      },
+      body: templateFile
+    });
+
+    if (!uploadResponse.ok) {
+      throw new Error("Échec de l'envoi du PDF vers Backblaze.");
+    }
+
+    // 3. Transmettre uniquement la clé de stockage à Vercel
+    const response = await fetch("/api/examens", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.access_token}`
+      },
+      body: JSON.stringify({
+        action: "configure",
+        subjectId: templateSubjectId,
+        storageKey: storageData.storageKey,
+        referenceName: templateFile.name
+      })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Impossible d'enregistrer le modèle.");
+    }
+
+    alert(data.message || "Modèle d'examen enregistré.");
+
+    setTemplateSubjectId("");
+    setTemplateFile(null);
+    setModal("");
+
+  } catch (error) {
+    console.error("Configuration du modèle :", error);
+    alert(error.message || "Erreur pendant l'enregistrement.");
+  } finally {
+    setTemplateBusy(false);
+  }
+}
 
   /* GÉNÉRER PLUSIEURS EXAMENS À PARTIR DU PROGRAMME COMPLET */
   async function genererExamens() {
