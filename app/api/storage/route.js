@@ -1,22 +1,17 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { randomUUID } from "crypto";
-
 import {
   S3Client,
   PutObjectCommand,
-  GetObjectCommand,
-  GetBucketCorsCommand,
-  PutBucketCorsCommand
+  GetObjectCommand
 } from "@aws-sdk/client-s3";
-
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 export const runtime = "nodejs";
 
 const ADMIN_EMAIL = "djibyndiaye742@gmail.com";
 const MAX_FILE_SIZE = 100 * 1024 * 1024;
-
 const APP_ORIGIN = "https://dn-med-study.vercel.app";
 
 const FORMATS = {
@@ -34,7 +29,7 @@ function getSupabaseAdminClient() {
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
   if (!url || !anonKey) {
-    throw new Error("Configuration Supabase manquante sur le serveur.");
+    throw new Error("Configuration Supabase manquante.");
   }
 
   return createClient(url, anonKey, {
@@ -53,9 +48,7 @@ function getB2Client() {
   const applicationKey = process.env.B2_APPLICATION_KEY;
 
   if (!endpoint || !region || !keyId || !applicationKey) {
-    throw new Error(
-      "Configuration Backblaze B2 incomplète dans les variables Vercel."
-    );
+    throw new Error("Configuration Backblaze incomplète dans Vercel.");
   }
 
   return new S3Client({
@@ -71,20 +64,15 @@ function getB2Client() {
 
 async function authenticate(request) {
   const authorization = request.headers.get("authorization") || "";
-
   const token = authorization.startsWith("Bearer ")
     ? authorization.slice(7)
     : "";
 
   if (!token) {
-    return {
-      error: "Session manquante.",
-      status: 401
-    };
+    return { error: "Session manquante.", status: 401 };
   }
 
   const supabase = getSupabaseAdminClient();
-
   const { data, error } = await supabase.auth.getUser(token);
 
   if (error || !data?.user) {
@@ -107,73 +95,120 @@ function getBucket() {
   return bucket;
 }
 
-// CONFIGURATION AUTOMATIQUE CORS
-async function ensureB2Cors(s3, bucket) {
-  let existingRules = [];
-
-  try {
-    const result = await s3.send(
-      new GetBucketCorsCommand({
-        Bucket: bucket
-      })
-    );
-
-    existingRules = result.CORSRules || [];
-
-  } catch (error) {
-    const errorCode =
-      error?.name ||
-      error?.Code ||
-      error?.code ||
-      "";
-
-    const statusCode =
-      error?.$metadata?.httpStatusCode;
-
-    const noCorsConfiguration =
-      errorCode === "NoSuchCORSConfiguration" ||
-      statusCode === 404;
-
-    if (!noCorsConfiguration) {
-      throw error;
-    }
-  }
-
-  const ruleAlreadyExists = existingRules.some(rule => {
-    const origins = rule.AllowedOrigins || [];
-    const methods = rule.AllowedMethods || [];
-    const headers = rule.AllowedHeaders || [];
-
-    return (
-      origins.includes(APP_ORIGIN) &&
-      methods.includes("PUT") &&
-      (headers.includes("*") || headers.includes("Content-Type"))
-    );
+// Appel sécurisé à l'API native Backblaze
+async function b2Request(url, token, body) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: token,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(body)
   });
 
-  if (ruleAlreadyExists) {
-    return;
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(
+      data.message || data.code || `Erreur Backblaze (${response.status}).`
+    );
+  }
+
+  return data;
+}
+
+// Configuration CORS native
+async function configureNativeCors() {
+  const keyId = process.env.B2_KEY_ID;
+  const applicationKey = process.env.B2_APPLICATION_KEY;
+  const bucketName = getBucket();
+
+  // Authentification Backblaze
+  const basicToken = Buffer.from(
+    `${keyId}:${applicationKey}`
+  ).toString("base64");
+
+  const authResponse = await fetch(
+    "https://api.backblazeb2.com/b2api/v4/b2_authorize_account",
+    {
+      headers: {
+        Authorization: `Basic ${basicToken}`
+      }
+    }
+  );
+
+  const authData = await authResponse.json().catch(() => ({}));
+
+  if (!authResponse.ok) {
+    throw new Error(
+      authData.message || "Échec de l'authentification Backblaze."
+    );
+  }
+
+  const apiUrl = authData.apiUrl;
+  const accountToken = authData.authorizationToken;
+  const accountId = authData.accountId;
+
+  // Recherche du bucket
+  const bucketData = await b2Request(
+    `${apiUrl}/b2api/v4/b2_list_buckets`,
+    accountToken,
+    {
+      accountId,
+      bucketName
+    }
+  );
+
+  const bucketInfo = (bucketData.buckets || []).find(
+    item => item.bucketName === bucketName
+  );
+
+  if (!bucketInfo) {
+    throw new Error("Bucket introuvable dans ton compte Backblaze.");
+  }
+
+  // Conservation des règles existantes
+  const existingRules = bucketInfo.corsRules || [];
+
+  const alreadyConfigured = existingRules.some(rule =>
+    (rule.allowedOrigins || []).includes(APP_ORIGIN) &&
+    (rule.allowedOperations || []).includes("s3_put")
+  );
+
+  if (alreadyConfigured) {
+    return {
+      success: true,
+      message: "La règle CORS est déjà configurée."
+    };
   }
 
   const newRule = {
-    ID: "DN-MED-STUDY-CORS",
-    AllowedOrigins: [APP_ORIGIN],
-    AllowedMethods: ["PUT"],
-    AllowedHeaders: ["*"],
-    MaxAgeSeconds: 3600
+    corsRuleName: "dnMedStudyUpload",
+    allowedOrigins: [APP_ORIGIN],
+    allowedOperations: ["s3_put"],
+    allowedHeaders: ["content-type"],
+    exposeHeaders: [],
+    maxAgeSeconds: 3600
   };
 
-  await s3.send(
-    new PutBucketCorsCommand({
-      Bucket: bucket,
-      CORSConfiguration: {
-        CORSRules: [
-          ...existingRules,
-          newRule
-        ]
-      }
-    })
+  // Mise à jour native du bucket
+  await b2Request(
+    `${apiUrl}/b2api/v4/b2_update_bucket`,
+    accountToken,
+    {
+      accountId,
+      bucketId: bucketInfo.bucketId,
+      corsRules: [
+        ...existingRules,
+        newRule
+      ]
+    }
   );
+
+  return {
+    success: true,
+    message: "Configuration CORS native enregistrée."
+  };
 }
 
 export async function POST(request) {
@@ -185,14 +220,13 @@ export async function POST(request) {
     }
 
     const body = await request.json();
-
     const action = body?.action;
     const user = auth.user;
 
     const s3 = getB2Client();
     const bucket = getBucket();
 
-    // CONFIGURATION CORS MANUELLE SI NÉCESSAIRE
+    // Configuration CORS
     if (action === "configure-cors") {
       if (
         (user.email || "").toLowerCase() !== ADMIN_EMAIL.toLowerCase()
@@ -200,15 +234,12 @@ export async function POST(request) {
         return jsonError("Accès réservé à l'administrateur.", 403);
       }
 
-      await ensureB2Cors(s3, bucket);
+      const result = await configureNativeCors();
 
-      return NextResponse.json({
-        success: true,
-        message: "Configuration CORS vérifiée avec succès."
-      });
+      return NextResponse.json(result);
     }
 
-    // PUBLICATION D'UN DOCUMENT
+    // Publication
     if (action === "upload") {
       if (
         (user.email || "").toLowerCase() !== ADMIN_EMAIL.toLowerCase()
@@ -229,9 +260,7 @@ export async function POST(request) {
         !FORMATS[extension] ||
         FORMATS[extension] !== contentType
       ) {
-        return jsonError(
-          "Format refusé. Utilise PDF, PPT ou PPTX."
-        );
+        return jsonError("Format refusé. Utilise PDF, PPT ou PPTX.");
       }
 
       if (
@@ -244,8 +273,8 @@ export async function POST(request) {
         );
       }
 
-      // CONFIGURATION CORS AUTOMATIQUE AVANT L'ENVOI
-      await ensureB2Cors(s3, bucket);
+      // Vérification et configuration automatique CORS
+      await configureNativeCors();
 
       const safeName = fileName
         .normalize("NFKD")
@@ -272,7 +301,7 @@ export async function POST(request) {
       });
     }
 
-    // TÉLÉCHARGEMENT
+    // Téléchargement
     if (action === "download") {
       const storageKey = String(body.storageKey || "");
 
@@ -281,7 +310,7 @@ export async function POST(request) {
         storageKey.split("/").includes("..") ||
         storageKey.includes("\\")
       ) {
-        return jsonError("Clé de document invalide.", 400);
+        return jsonError("Clé de document invalide.");
       }
 
       const command = new GetObjectCommand({
@@ -293,9 +322,7 @@ export async function POST(request) {
         expiresIn: 900
       });
 
-      return NextResponse.json({
-        downloadUrl
-      });
+      return NextResponse.json({ downloadUrl });
     }
 
     return jsonError("Action non reconnue.");
@@ -304,9 +331,8 @@ export async function POST(request) {
     console.error("Erreur API Backblaze :", error);
 
     return jsonError(
-      error?.message ||
-        "Erreur interne du service de stockage.",
+      error?.message || "Erreur interne du service de stockage.",
       500
     );
   }
-      }
+}
