@@ -1576,43 +1576,55 @@ async function envoyerPDF(file) {
       throw new Error("Reconnecte-toi à ton compte administrateur.");
     }
 
-    const response = await fetch("/api/storage", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${session.access_token}`
-      },
-      body: JSON.stringify({
-        action: "upload",
-        fileName: file.name,
-        contentType,
-        fileSize: file.size
-      })
-    });
+    let response;
+
+    try {
+      response = await fetch("/api/storage", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({
+          action: "upload",
+          fileName: file.name,
+          contentType,
+          fileSize: file.size
+        })
+      });
+    } catch (error) {
+      throw new Error("ÉCHEC API VERCEL : " + error.message);
+    }
 
     const result = await response.json();
 
     if (!response.ok || !result.uploadUrl || !result.storageKey) {
-      throw new Error(result.error || "Impossible de préparer l'envoi vers Backblaze.");
+      throw new Error("ERREUR API VERCEL : " + (result.error || response.status));
     }
 
     setUploadProgress(25);
 
-    const uploadResponse = await fetch(result.uploadUrl, {
-      method: "PUT",
-      headers: {
-        "Content-Type": contentType
-      },
-      body: file
-    });
+    let uploadResponse;
+
+    try {
+      uploadResponse = await fetch(result.uploadUrl, {
+        method: "PUT",
+        headers: {
+          "Content-Type": contentType
+        },
+        body: file
+      });
+    } catch (error) {
+      throw new Error("ÉCHEC BACKBLAZE CORS/CONNEXION : " + error.message);
+    }
 
     if (!uploadResponse.ok) {
-      throw new Error("L'envoi du fichier vers Backblaze a échoué.");
+      const details = await uploadResponse.text();
+      throw new Error("ERREUR BACKBLAZE " + uploadResponse.status + " : " + details);
     }
 
     setUploadProgress(100);
 
-    // On conserve une clé stable, jamais une URL temporaire signée.
     return `b2://${result.storageKey}`;
 
   } finally {
