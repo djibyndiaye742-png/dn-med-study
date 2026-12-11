@@ -27,7 +27,8 @@
   "@react-three/drei": "^10.7.9",
   "open-anatomy-3d": "0.1.0",
   "@aws-sdk/client-s3": "^3.0.0",
-  "@aws-sdk/s3-request-presigner": "^3.0.0"
-}
+  "@aws-sdk/s3-request-presigner": "^3.0.0",
+  "officeparser": "^8.9.0"
+  }
 
 }
