@@ -1579,7 +1579,7 @@ async function envoyerPDF(file) {
     let response;
 
     try {
-      response = await fetch("/api/storage", {
+      response = await fetch("https://dn-med-study.vercel.app/api/storage", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
