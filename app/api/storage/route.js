@@ -145,7 +145,13 @@ async function configureNativeCors() {
     );
   }
 
-  const apiUrl = authData.apiUrl;
+  const apiUrl = authData.apiInfo?.storageApi?.apiUrl;
+
+if (!apiUrl) {
+  throw new Error(
+    "Backblaze n'a pas retourné son adresse API. Vérifie l'authentification."
+  );
+}
   const accountToken = authData.authorizationToken;
   const accountId = authData.accountId;
 
