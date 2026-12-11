@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { randomUUID } from "crypto";
+
 import {
   S3Client,
   PutObjectCommand,
-  GetObjectCommand
+  GetObjectCommand,
+  PutBucketCorsCommand
 } from "@aws-sdk/client-s3";
+
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 export const runtime = "nodejs";
@@ -47,7 +50,9 @@ function getB2Client() {
   const applicationKey = process.env.B2_APPLICATION_KEY;
 
   if (!endpoint || !region || !keyId || !applicationKey) {
-    throw new Error("Configuration Backblaze B2 incomplète dans les variables Vercel.");
+    throw new Error(
+      "Configuration Backblaze B2 incomplète dans les variables Vercel."
+    );
   }
 
   return new S3Client({
@@ -63,56 +68,130 @@ function getB2Client() {
 
 async function authenticate(request) {
   const authorization = request.headers.get("authorization") || "";
+
   const token = authorization.startsWith("Bearer ")
     ? authorization.slice(7)
     : "";
 
-  if (!token) return { error: "Session manquante.", status: 401 };
+  if (!token) {
+    return {
+      error: "Session manquante.",
+      status: 401
+    };
+  }
 
   const supabase = getSupabaseAdminClient();
+
   const { data, error } = await supabase.auth.getUser(token);
 
   if (error || !data?.user) {
-    return { error: "Session invalide. Reconnecte-toi.", status: 401 };
+    return {
+      error: "Session invalide. Reconnecte-toi.",
+      status: 401
+    };
   }
 
-  return { user: data.user };
+  return {
+    user: data.user
+  };
 }
 
 function getBucket() {
   const bucket = process.env.B2_BUCKET;
-  if (!bucket) throw new Error("Nom du bucket Backblaze manquant.");
+
+  if (!bucket) {
+    throw new Error("Nom du bucket Backblaze manquant.");
+  }
+
   return bucket;
 }
 
 export async function POST(request) {
   try {
+    // AUTHENTIFICATION
     const auth = await authenticate(request);
-    if (auth.error) return jsonError(auth.error, auth.status);
+
+    if (auth.error) {
+      return jsonError(auth.error, auth.status);
+    }
 
     const body = await request.json();
+
     const action = body?.action;
     const user = auth.user;
 
     const s3 = getB2Client();
     const bucket = getBucket();
 
+    // CONFIGURATION CORS BACKBLAZE
+    if (action === "configure-cors") {
+      if (
+        (user.email || "").toLowerCase() !== ADMIN_EMAIL.toLowerCase()
+      ) {
+        return jsonError(
+          "Accès réservé à l'administrateur.",
+          403
+        );
+      }
+
+      await s3.send(
+        new PutBucketCorsCommand({
+          Bucket: bucket,
+          CORSConfiguration: {
+            CORSRules: [
+              {
+                AllowedOrigins: [
+                  "https://dn-med-study.vercel.app"
+                ],
+                AllowedMethods: ["PUT"],
+                AllowedHeaders: ["*"],
+                MaxAgeSeconds: 3600
+              }
+            ]
+          }
+        })
+      );
+
+      return NextResponse.json({
+        success: true,
+        message: "Règle CORS configurée avec succès."
+      });
+    }
+
+    // ENVOI D'UN DOCUMENT
     if (action === "upload") {
-      if ((user.email || "").toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
-        return jsonError("Seul l'administrateur peut publier des documents.", 403);
+      if (
+        (user.email || "").toLowerCase() !== ADMIN_EMAIL.toLowerCase()
+      ) {
+        return jsonError(
+          "Seul l'administrateur peut publier des documents.",
+          403
+        );
       }
 
       const fileName = String(body.fileName || "");
       const contentType = String(body.contentType || "");
       const fileSize = Number(body.fileSize || 0);
+
       const extension = fileName.split(".").pop().toLowerCase();
 
-      if (!FORMATS[extension] || FORMATS[extension] !== contentType) {
-        return jsonError("Format refusé. Utilise PDF, PPT ou PPTX.");
+      if (
+        !FORMATS[extension] ||
+        FORMATS[extension] !== contentType
+      ) {
+        return jsonError(
+          "Format refusé. Utilise PDF, PPT ou PPTX."
+        );
       }
 
-      if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > MAX_FILE_SIZE) {
-        return jsonError("Le fichier doit peser entre 1 octet et 100 Mo.");
+      if (
+        !Number.isFinite(fileSize) ||
+        fileSize <= 0 ||
+        fileSize > MAX_FILE_SIZE
+      ) {
+        return jsonError(
+          "Le fichier doit peser entre 1 octet et 100 Mo."
+        );
       }
 
       const safeName = fileName
@@ -134,9 +213,13 @@ export async function POST(request) {
         expiresIn: 900
       });
 
-      return NextResponse.json({ uploadUrl, storageKey });
+      return NextResponse.json({
+        uploadUrl,
+        storageKey
+      });
     }
 
+    // TÉLÉCHARGEMENT D'UN DOCUMENT
     if (action === "download") {
       const storageKey = String(body.storageKey || "");
 
@@ -145,7 +228,10 @@ export async function POST(request) {
         storageKey.split("/").includes("..") ||
         storageKey.includes("\\")
       ) {
-        return jsonError("Clé de document invalide.", 400);
+        return jsonError(
+          "Clé de document invalide.",
+          400
+        );
       }
 
       const command = new GetObjectCommand({
@@ -157,15 +243,20 @@ export async function POST(request) {
         expiresIn: 900
       });
 
-      return NextResponse.json({ downloadUrl });
+      return NextResponse.json({
+        downloadUrl
+      });
     }
 
     return jsonError("Action non reconnue.");
+
   } catch (error) {
     console.error("Erreur API Backblaze :", error);
+
     return jsonError(
-      error?.message || "Erreur interne du service de stockage.",
+      error?.message ||
+        "Erreur interne du service de stockage.",
       500
     );
   }
-}
+      }
