@@ -120,6 +120,42 @@ function getCourseUrl(item) {
   );
 }
 
+async function resoudreUrlCours(url) {
+  if (!url) return "";
+
+  // Les anciens liens Supabase ou externes continuent de fonctionner.
+  if (!url.startsWith("b2://")) return url;
+
+  const {
+    data: { session },
+    error: sessionError
+  } = await supabase.auth.getSession();
+
+  if (sessionError || !session?.access_token) {
+    throw new Error("Connecte-toi pour accéder à ce document.");
+  }
+
+  const response = await fetch("/api/storage", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${session.access_token}`
+    },
+    body: JSON.stringify({
+      action: "download",
+      storageKey: url.slice("b2://".length)
+    })
+  });
+
+  const result = await response.json();
+
+  if (!response.ok || !result.downloadUrl) {
+    throw new Error(result.error || "Impossible d'obtenir le lien sécurisé du document.");
+  }
+
+  return result.downloadUrl;
+}
+
 function formatDate(value) {
   if (!value) return "Date inconnue";
 
@@ -1506,7 +1542,7 @@ setSearch("");
     }
   }
 
-  /* ENVOI PDF ET POWERPOINT VERS SUPABASE STORAGE */
+  /* ENVOI PDF ET POWERPOINT VERS BACKBLAZE B2 */
 
 async function envoyerPDF(file) {
   if (!file || !user?.id) {
@@ -1531,35 +1567,53 @@ async function envoyerPDF(file) {
   setUploadProgress(0);
 
   try {
-    const safeName = file.name.replace(
-      /[^a-zA-Z0-9._-]/g,
-      "_"
-    );
+    const {
+      data: { session },
+      error: sessionError
+    } = await supabase.auth.getSession();
 
-    const filePath =
-      `${user.id}/${Date.now()}_${safeName}`;
+    if (sessionError || !session?.access_token) {
+      throw new Error("Reconnecte-toi à ton compte administrateur.");
+    }
 
-    const { error: uploadError } = await supabase.storage
-      .from(STORAGE_BUCKET)
-      .upload(filePath, file, {
-        contentType: contentType,
-        cacheControl: "3600",
-        upsert: false
-      });
+    const response = await fetch("/api/storage", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.access_token}`
+      },
+      body: JSON.stringify({
+        action: "upload",
+        fileName: file.name,
+        contentType,
+        fileSize: file.size
+      })
+    });
 
-    if (uploadError) throw uploadError;
+    const result = await response.json();
+
+    if (!response.ok || !result.uploadUrl || !result.storageKey) {
+      throw new Error(result.error || "Impossible de préparer l'envoi vers Backblaze.");
+    }
+
+    setUploadProgress(25);
+
+    const uploadResponse = await fetch(result.uploadUrl, {
+      method: "PUT",
+      headers: {
+        "Content-Type": contentType
+      },
+      body: file
+    });
+
+    if (!uploadResponse.ok) {
+      throw new Error("L'envoi du fichier vers Backblaze a échoué.");
+    }
 
     setUploadProgress(100);
 
-    const { data } = supabase.storage
-      .from(STORAGE_BUCKET)
-      .getPublicUrl(filePath);
-
-    if (!data?.publicUrl) {
-      throw new Error("Impossible de récupérer le lien du fichier.");
-    }
-
-    return data.publicUrl;
+    // On conserve une clé stable, jamais une URL temporaire signée.
+    return `b2://${result.storageKey}`;
 
   } finally {
     setUploading(false);
@@ -1896,7 +1950,7 @@ async function ajouterLecon(e) {
 
   /* OUVRIR UN COURS */
 
-function ouvrirCours(course) {
+async function ouvrirCours(course) {
 
   if (!user) {
     alert("Connecte-toi ou crée un compte pour ouvrir ce cours.");
@@ -1910,7 +1964,12 @@ function ouvrirCours(course) {
     return alert("Aucun document disponible.");
   }
 
-  setPdfOuvert(url);
+  try {
+    const urlSecurisee = await resoudreUrlCours(url);
+    setPdfOuvert(urlSecurisee);
+  } catch (error) {
+    alert(error.message || "Impossible d'ouvrir ce document.");
+  }
 }
   
   /* TÉLÉCHARGER UN COURS */
@@ -1918,48 +1977,44 @@ function ouvrirCours(course) {
 
 async function telechargerCours(course) {
 
+  if (!user) {
+    alert("Connecte-toi ou crée un compte pour télécharger ce cours.");
+    window.location.href = "/connexion";
+    return;
+  }
 
-if (!user) {
-alert("Connecte-toi ou crée un compte pour télécharger ce cours.");
-window.location.href = "/connexion";
-return;
-}
+  const url = getCourseUrl(course);
 
+  if (!url) {
+    return alert("Aucun document disponible.");
+  }
 
-const url = getCourseUrl(course);
+  try {
+    const urlSecurisee = await resoudreUrlCours(url);
+    const response = await fetch(urlSecurisee);
 
+    if (!response.ok) {
+      throw new Error("Téléchargement impossible.");
+    }
 
-if (!url) {
-return alert("Aucun document disponible.");
-}
+    const blob = await response.blob();
+    const lien = document.createElement("a");
+    const urlTemporaire = URL.createObjectURL(blob);
 
+    lien.href = urlTemporaire;
+    const extension = url.split(/[?#]/)[0].split(".").pop();
+    lien.download = `${course.titre || "cours"}.${extension || "pdf"}`;
 
-try {
-const response = await fetch(url);
+    document.body.appendChild(lien);
+    lien.click();
+    lien.remove();
 
+    setTimeout(() => URL.revokeObjectURL(urlTemporaire), 1000);
 
-if (!response.ok) {
-  throw new Error("Téléchargement impossible.");
-}
-
-const blob = await response.blob();
-const lien = document.createElement("a");
-const urlTemporaire = URL.createObjectURL(blob);
-
-lien.href = urlTemporaire;
-lien.download = `${course.titre || "cours"}.pdf`;
-
-document.body.appendChild(lien);
-lien.click();
-lien.remove();
-
-URL.revokeObjectURL(urlTemporaire);
-
-
-
-} catch (error) {
-alert("Impossible de télécharger ce document. Réessaie.");
-}
+  } catch (error) {
+    console.error("Erreur téléchargement :", error);
+    alert(error.message || "Impossible de télécharger ce document. Réessaie.");
+  }
 }
 
 
