@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
+import { OfficeParser } from "officeparser";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -203,11 +204,30 @@ async function readPdfFromBackblaze(storageKey) {
   return buffer;
 }
 
-/* LIRE LES ANCIENS PDF DE COURS */
+/* IDENTIFIER LE FORMAT D'UN COURS */
 
-async function readPdfFromUrl(url, title) {
+function getCourseExtension(url, title) {
+  const titleMatch = String(title || "").match(/\.([a-z0-9]+)$/i);
+
+  if (titleMatch) {
+    return titleMatch[1].toLowerCase();
+  }
+
+  try {
+    const pathname = new URL(url).pathname;
+    const urlMatch = pathname.match(/\.([a-z0-9]+)$/i);
+
+    return urlMatch ? urlMatch[1].toLowerCase() : "";
+  } catch {
+    return "";
+  }
+}
+
+/* LIRE UN COURS PDF OU POWERPOINT */
+
+async function readCourseFromUrl(url, title) {
   if (!url || !/^https:\/\//i.test(url)) {
-    throw new Error(`Lien PDF invalide pour « ${title} ».`);
+    throw new Error(`Lien invalide pour le cours « ${title} ».`);
   }
 
   const response = await fetch(url, {
@@ -218,23 +238,83 @@ async function readPdfFromUrl(url, title) {
     throw new Error(`Impossible de télécharger le cours « ${title} ».`);
   }
 
-  const contentType = response.headers.get("content-type") || "";
   const buffer = Buffer.from(await response.arrayBuffer());
 
+  if (!buffer.length) {
+    throw new Error(`Le document « ${title} » est vide.`);
+  }
+
+  const extension = getCourseExtension(url, title);
+
+  /* FORMAT PDF */
+
   if (
-    !buffer.length ||
-    (contentType &&
-      !contentType.includes("pdf") &&
-      buffer.subarray(0, 4).toString() !== "%PDF")
+    extension === "pdf" ||
+    buffer.subarray(0, 4).toString() === "%PDF"
   ) {
-    throw new Error(`Le document « ${title} » n'est pas un PDF exploitable.`);
+    if (buffer.subarray(0, 4).toString() !== "%PDF") {
+      throw new Error(`Le PDF « ${title} » est invalide.`);
+    }
+
+    return {
+      type: "pdf",
+      buffer
+    };
   }
 
-  if (buffer.subarray(0, 4).toString() !== "%PDF") {
-    throw new Error(`Le fichier « ${title} » ne semble pas être un PDF valide.`);
+  /* ANCIEN FORMAT POWERPOINT */
+
+  if (extension === "ppt") {
+    throw new Error(
+      `Le cours « ${title} » est au format .ppt. Enregistre-le au format .pptx pour pouvoir l'utiliser dans la génération des examens.`
+    );
   }
 
-  return buffer;
+  /* FORMAT POWERPOINT PPTX */
+
+  if (
+    extension === "pptx" ||
+    buffer.subarray(0, 2).toString() === "PK"
+  ) {
+    if (buffer.subarray(0, 2).toString() !== "PK") {
+      throw new Error(`Le PowerPoint « ${title} » est invalide.`);
+    }
+
+    try {
+      const ast = await OfficeParser.parseOffice(buffer);
+      const extracted = await ast.to("text");
+
+      const text = String(
+        typeof extracted === "string"
+          ? extracted
+          : extracted?.value || ""
+      ).trim();
+
+      if (!text) {
+        throw new Error("Aucun texte exploitable dans les diapositives.");
+      }
+
+      if (text.length > 100000) {
+        throw new Error(
+          `Le contenu du PowerPoint « ${title} » est trop volumineux. Réduis le nombre de diapositives ou divise le document.`
+        );
+      }
+
+      return {
+        type: "pptx",
+        text
+      };
+
+    } catch (error) {
+      throw new Error(
+        `Impossible d'extraire le contenu du PowerPoint « ${title} » : ${error.message}`
+      );
+    }
+  }
+
+  throw new Error(
+    `Le format du document « ${title} » n'est pas pris en charge. Utilise un PDF ou un PowerPoint .pptx.`
+  );
 }
 
 export async function POST(request) {
@@ -276,7 +356,9 @@ export async function POST(request) {
       }
 
       const storageKey = String(body?.storageKey || "");
-      const referenceName = String(body?.referenceName || "sujet-reference.pdf");
+      const referenceName = String(
+        body?.referenceName || "sujet-reference.pdf"
+      );
 
       if (!storageKey) {
         return jsonError("Clé du PDF Backblaze manquante.");
@@ -298,10 +380,8 @@ export async function POST(request) {
         return jsonError("Matière introuvable.", 404);
       }
 
-      // Téléchargement du PDF depuis Backblaze
       const referenceBytes = await readPdfFromBackblaze(storageKey);
 
-      // Analyse de la structure uniquement
       const analysisPrompt = `Tu es un analyste d'épreuves universitaires.
 Analyse le PDF joint UNIQUEMENT pour en extraire le FORMAT et la STRUCTURE.
 
@@ -347,7 +427,6 @@ Ne cite aucune question du sujet.`;
         maxOutputTokens: 3500
       });
 
-      // Conservation du PDF dans Supabase comme auparavant
       const safeName = referenceName.replace(/[^a-zA-Z0-9._-]/g, "_");
 
       const storagePath =
@@ -432,70 +511,75 @@ Ne cite aucune question du sujet.`;
 
       if (coursesError) throw coursesError;
 
-      const linkedCourses = (courses || []).filter(c => c.pdf_url || c.url);
-
-      const pdfCourses = linkedCourses.filter(c =>
-        /\.pdf(?:[?#]|$)/i.test(c.pdf_url || c.url || "")
+      const programCourses = (courses || []).filter(
+        course => course.pdf_url || course.url
       );
 
-      const nonPdfCourses = linkedCourses.filter(c =>
-        !/\.pdf(?:[?#]|$)/i.test(c.pdf_url || c.url || "")
-      );
-
-      if (nonPdfCourses.length) {
-        const names = nonPdfCourses
-          .slice(0, 4)
-          .map(c => c.titre || "Document sans titre")
-          .join(", ");
-
+      if (!programCourses.length) {
         return jsonError(
-          `Pour couvrir tout le programme, tous les cours doivent être en PDF. Convertis d'abord ces documents en PDF : ${names}${nonPdfCourses.length > 4 ? " et autres" : ""}.`
+          "Aucun cours n'est publié dans cette matière. Ajoute d'abord les cours du programme."
         );
       }
 
-      if (!pdfCourses.length) {
+      if (programCourses.length > 30) {
         return jsonError(
-          "Aucun cours PDF n'est publié dans cette matière. Ajoute d'abord les cours du programme."
-        );
-      }
-
-      if (pdfCourses.length > 30) {
-        return jsonError(
-          `Cette matière contient ${pdfCourses.length} PDF. La génération actuelle accepte jusqu'à 30 PDF par sujet. Regroupe les cours en moins de fichiers pour continuer.`,
+          `Cette matière contient ${programCourses.length} documents. La génération accepte jusqu'à 30 documents par sujet.`,
           413
         );
       }
 
-      const pdfParts = [];
+      const documentParts = [];
       let totalBytes = 0;
+      let powerpointCount = 0;
+      let pdfCount = 0;
+      let totalExtractedText = 0;
 
-      for (const course of pdfCourses) {
+      for (const course of programCourses) {
         const title = course.titre || "Cours sans titre";
+        const url = course.pdf_url || course.url;
 
-        const buffer = await readPdfFromUrl(
-          course.pdf_url || course.url,
-          title
-        );
+        const document = await readCourseFromUrl(url, title);
 
-        totalBytes += buffer.length;
+        totalBytes += document.buffer?.length || 0;
 
         if (totalBytes > 28 * 1024 * 1024) {
           return jsonError(
-            "Le volume total des cours dépasse 28 Mo. Réduis la taille des PDF ou regroupe les documents.",
+            "Le volume total des documents dépasse 28 Mo. Réduis la taille des fichiers ou divise les documents.",
             413
           );
         }
 
-        pdfParts.push({
+        documentParts.push({
           text: `DOCUMENT DU PROGRAMME — ${title}`
         });
 
-        pdfParts.push({
-          inlineData: {
-            mimeType: "application/pdf",
-            data: buffer.toString("base64")
+        if (document.type === "pdf") {
+          pdfCount++;
+
+          documentParts.push({
+            inlineData: {
+              mimeType: "application/pdf",
+              data: document.buffer.toString("base64")
+            }
+          });
+        }
+
+        if (document.type === "pptx") {
+          powerpointCount++;
+          totalExtractedText += document.text.length;
+
+          if (totalExtractedText > 300000) {
+            return jsonError(
+              "Le texte extrait des PowerPoint est trop volumineux. Divise les présentations en plusieurs documents pour continuer.",
+              413
+            );
           }
-        });
+
+          documentParts.push({
+            text: `CONTENU DES DIAPOSITIVES DU POWERPOINT :
+${document.text}`
+          });
+        }
       }
 
       const { data: previous } = await auth.admin
@@ -523,7 +607,9 @@ RÈGLE ABSOLUE SUR LA RÉFÉRENCE :
 ce profil décrit uniquement la présentation, les consignes, la structure, le type de questions, la durée et le barème. Ne déduis aucun contenu scientifique de l'ancien sujet. N'en reproduis aucune question.
 
 SOURCE DU FOND :
-les PDF joints sont l'intégralité du programme à évaluer. Utilise toutes les parties et répartis les questions de façon équilibrée sur l'ensemble des cours. N'invente pas de notions absentes des documents.
+les documents joints constituent le programme à évaluer. Ils comprennent des PDF et des présentations PowerPoint dont le texte des diapositives a été extrait.
+Utilise toutes les parties et répartis les questions de façon équilibrée sur l'ensemble des cours. N'invente pas de notions absentes des documents.
+Les titres des documents permettent d'identifier les cours auxquels appartient leur contenu.
 
 ANTI-RÉPÉTITION :
 les ${count} sujets demandés doivent être différents entre eux. Évite également de reprendre les questions déjà utilisées dans les précédents examens : ${JSON.stringify(previousStems)}.
@@ -576,7 +662,7 @@ Retourne exactement ${count} examens. Ne mets aucun texte hors JSON.`;
 
       const generated = await callGemini(apiKey, [
         { text: generationPrompt },
-        ...pdfParts
+        ...documentParts
       ], {
         temperature: 0.55,
         maxOutputTokens: 16000
@@ -610,7 +696,8 @@ Retourne exactement ${count} examens. Ne mets aucun texte hors JSON.`;
         success: true,
         subject: subject.nom,
         exams: generated.exams,
-        message: `${count} examen(s) généré(s) à partir de ${pdfCourses.length} cours.`
+        message:
+          `${count} examen(s) généré(s) à partir de ${programCourses.length} cours : ${pdfCount} PDF et ${powerpointCount} PowerPoint.`
       });
     }
 
@@ -624,4 +711,4 @@ Retourne exactement ${count} examens. Ne mets aucun texte hors JSON.`;
       500
     );
   }
-     }
+        }
