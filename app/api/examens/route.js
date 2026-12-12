@@ -737,7 +737,7 @@ Retourne UNIQUEMENT ce JSON :
       });
     }
 
-    return jsonError("Action inconnue.");
+    return jsonError(`Action inconnue reçue : "${action || "vide"}". Actions acceptées : configure, start, process, generate_next, status.`);
   } catch (error) {
     console.error("ERREUR GÉNÉRATEUR EXAMENS :", error);
     return jsonError(error.message || "Erreur pendant la génération.", 500);
