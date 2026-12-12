@@ -1768,53 +1768,31 @@ async function ajouterLecon(e) {
   /* CONFIGURER LE MODÈLE PERMANENT D'EXAMEN */
   async function configurerModeleExamen(e) {
     e.preventDefault();
-
     if (!isAdmin) return;
     if (!templateSubjectId || !templateFile) {
       return alert("Sélectionne une matière et ajoute son ancien sujet PDF.");
     }
-    if (templateFile.type !== "application/pdf" &&
-        !templateFile.name.toLowerCase().endsWith(".pdf")) {
+    if (templateFile.type !== "application/pdf") {
       return alert("Le sujet de référence doit être au format PDF.");
     }
 
     setTemplateBusy(true);
     try {
-      const {
-        data: { session },
-        error: sessionError
-      } = await supabase.auth.getSession();
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !session?.access_token) throw new Error("Reconnecte-toi à ton compte administrateur.");
 
-      if (sessionError || !session?.access_token) {
-        throw new Error("Reconnecte-toi à ton compte administrateur.");
-      }
+      const formData = new FormData();
+      formData.append("action", "configure");
+      formData.append("subjectId", templateSubjectId);
+      formData.append("reference", templateFile);
 
-      // Le fichier passe par le même stockage Backblaze déjà utilisé
-      // pour les cours. Aucun envoi multipart vers l'API examens.
-      const uploadedUrl = await envoyerPDF(templateFile);
-      if (!uploadedUrl || !uploadedUrl.startsWith("b2://")) {
-        throw new Error("Le téléversement du sujet de référence a échoué.");
-      }
-
-      const storageKey = uploadedUrl.slice("b2://".length);
       const response = await fetch("/api/examens", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`
-        },
-        body: JSON.stringify({
-          action: "configure",
-          subjectId: templateSubjectId,
-          storageKey,
-          referenceName: templateFile.name
-        })
+        headers: { Authorization: `Bearer ${session.access_token}` },
+        body: formData
       });
-
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(data.error || "Impossible d'enregistrer le modèle.");
-      }
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Impossible d'enregistrer le modèle.");
 
       const subject = subjects.find(item => item.id === templateSubjectId);
       alert(data.message || `Modèle enregistré pour ${subject?.nom || "la matière"}.`);
@@ -1826,11 +1804,10 @@ async function ajouterLecon(e) {
       alert(error.message || "Erreur pendant l'enregistrement du modèle.");
     } finally {
       setTemplateBusy(false);
-      setUploading(false);
     }
   }
 
-  /* GÉNÉRER LES EXAMENS EN PLUSIEURS ÉTAPES POUR ÉVITER LES DÉLAIS GEMINI */
+  /* GÉNÉRER PLUSIEURS EXAMENS À PARTIR DU PROGRAMME COMPLET */
   async function genererExamens() {
     if (!generatedSubjectId) return alert("Sélectionne une matière.");
     if (!user) {
@@ -1839,79 +1816,29 @@ async function ajouterLecon(e) {
       return;
     }
 
-    const requestedCount = Math.min(5, Math.max(1, Number(generatedCount) || 1));
     setGeneratingExams(true);
     setGeneratedExams([]);
-
     try {
-      const {
-        data: { session },
-        error: sessionError
-      } = await supabase.auth.getSession();
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !session?.access_token) throw new Error("Reconnecte-toi pour continuer.");
 
-      if (sessionError || !session?.access_token) {
-        throw new Error("Reconnecte-toi pour continuer.");
-      }
-
-      const appelerAPI = async payload => {
-        const response = await fetch("/api/examens", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${session.access_token}`
-          },
-          body: JSON.stringify(payload)
-        });
-
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          throw new Error(data.error || `Erreur API (${response.status}).`);
-        }
-        return data;
-      };
-
-      // Étape 1 : créer une tâche et récupérer la liste des documents.
-      const job = await appelerAPI({
-        action: "start",
-        subjectId: generatedSubjectId,
-        count: requestedCount
+      const response = await fetch("/api/examens", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({
+          action: "generate",
+          subjectId: generatedSubjectId,
+          count: Number(generatedCount)
+        })
       });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "La génération a échoué.");
 
-      if (!job.jobId) {
-        throw new Error("La tâche de génération n'a pas pu être créée.");
-      }
-
-      const totalDocuments = Number(job.totalDocuments) || 0;
-      if (totalDocuments < 1) {
-        throw new Error("Aucun cours PDF ou PowerPoint n'est disponible dans cette matière.");
-      }
-
-      // Étape 2 : analyser les documents un par un pour limiter les délais.
-      for (let index = 0; index < totalDocuments; index++) {
-        await appelerAPI({
-          action: "process",
-          jobId: job.jobId
-        });
-      }
-
-      // Étape 3 : produire chaque examen séparément.
-      const results = [];
-      for (let index = 0; index < requestedCount; index++) {
-        const result = await appelerAPI({
-          action: "generate_next",
-          jobId: job.jobId
-        });
-
-        if (result.exam) results.push(result.exam);
-        else if (Array.isArray(result.exams)) results.push(...result.exams);
-      }
-
-      if (results.length === 0) {
-        throw new Error("Aucun examen n'a été retourné. Réessaie.");
-      }
-
-      setGeneratedExams(results);
-      alert(`${results.length} examen(s) généré(s) avec succès à partir de ${totalDocuments} document(s).`);
+      setGeneratedExams(data.exams || []);
+      alert(data.message || "Les examens ont été générés.");
     } catch (error) {
       console.error("Génération des examens :", error);
       alert(error.message || "Erreur pendant la génération des examens.");
@@ -3091,41 +3018,62 @@ const response = await fetch("/api/ia", {
                   <div className="generated-exam-list" style={{ marginBottom: 24 }}>
                     <SectionTitle eyebrow="NOUVEAUX SUJETS" title={`${generatedExams.length} examen(s) généré(s)`} description="Les corrigés sont accessibles sous chaque sujet." />
                     {generatedExams.map((exam, index) => {
-                      // Gemini peut placer toutes les questions dans exam.questions
-                      // et laisser exam.sections sans questions. On les rattache alors
-                      // à la première partie pour qu'elles apparaissent à l'écran et au PDF.
-                      const rootQuestions = Array.isArray(exam.questions) ? exam.questions : [];
-                      const originalSections = Array.isArray(exam.sections) ? exam.sections : [];
-                      const hasSectionQuestions = originalSections.some(section =>
-                        Array.isArray(section.questions) && section.questions.length > 0
-                      );
-                      const displaySections = originalSections.length
-                        ? originalSections.map((section, sectionIndex) => ({
+                      const sections = Array.isArray(exam.sections) ? exam.sections : [];
+                      const flatQuestions = Array.isArray(exam.questions) ? exam.questions : [];
+                      const nestedQuestions = sections.flatMap(section => Array.isArray(section.questions) ? section.questions : []);
+                      const questions = nestedQuestions.length ? nestedQuestions : flatQuestions;
+                      const displaySections = sections.length
+                        ? sections.map((section, sectionIndex) => ({
                             ...section,
                             questions: Array.isArray(section.questions) && section.questions.length
                               ? section.questions
-                              : (!hasSectionQuestions && sectionIndex === 0 ? rootQuestions : [])
+                              : (sectionIndex === 0 && !nestedQuestions.length ? flatQuestions : [])
                           }))
-                        : [{ title: "Questions", questions: rootQuestions }];
+                        : [{ title: "Questions", questions }];
+                      const printExam = (event) => {
+                        const card = event.currentTarget.closest(".exam-print-target");
+                        if (!card) return;
+                        document.body.classList.add("printing-single-exam");
+                        card.classList.add("is-printing-exam");
+                        const correctionDetails = Array.from(card.querySelectorAll(".exam-correction"));
+                        const previousOpenStates = correctionDetails.map(detail => detail.open);
+                        correctionDetails.forEach(detail => { detail.open = true; });
+                        const cleanup = () => {
+                          document.body.classList.remove("printing-single-exam");
+                          card.classList.remove("is-printing-exam");
+                          correctionDetails.forEach((detail, detailIndex) => { detail.open = previousOpenStates[detailIndex]; });
+                          window.removeEventListener("afterprint", cleanup);
+                        };
+                        window.addEventListener("afterprint", cleanup);
+                        window.print();
+                        setTimeout(cleanup, 1500);
+                      };
                       return (
-                        <article className="exam-card" key={`${exam.title || "exam"}-${index}`} style={{ marginBottom: 16 }}>
-                          <div className="exam-top"><IconTile icon={FileCheck} color="#2563EB" background="#EAF1FF" /><span className="exam-year">Sujet inédit {index + 1}</span></div>
-                          <h3>{exam.title || `Examen blanc ${index + 1}`}</h3>
-                          <p>{exam.instructions || "Consignes de l'épreuve"}</p>
-                          <div className="exam-details"><span>Durée : {exam.duration || "Selon le modèle"}</span><span>Barème : {exam.total_points ?? "Selon le modèle"} points</span></div>
-                          {displaySections.map((section, sectionIndex) => (
-                            <section key={sectionIndex} style={{ marginTop: 18 }}>
-                              <h4>{section.title || `Partie ${sectionIndex + 1}`}</h4>
-                              {(section.questions || []).map((question, qIndex) => (
-                                <div key={qIndex} style={{ padding: "12px 0", borderTop: "1px solid #E9EEF4" }}>
-                                  <strong>{question.number || qIndex + 1}. {question.question || question.enonce}</strong>
-                                  {question.options && <ul>{Object.entries(question.options).map(([letter, option]) => <li key={letter}><b>{letter}.</b> {option}</li>)}</ul>}
-                                  <details style={{ marginTop: 8 }}><summary style={{ cursor: "pointer", color: "#2563EB", fontWeight: 700 }}>Voir le corrigé</summary><p><b>Réponse : </b>{Array.isArray(question.correct_answers || question.correctAnswers) ? (question.correct_answers || question.correctAnswers).join(", ") : (question.correct_answers || question.correctAnswers || "Voir explication")}</p><p>{question.correction || question.explanation || ""}</p></details>
-                                </div>
-                              ))}
-                            </section>
-                          ))}
-                          <button className="outline-button" type="button" onClick={() => window.print()} style={{ marginTop: 14 }}><Download size={15} /> Imprimer / Enregistrer en PDF</button>
+                        <article className="exam-card exam-print-target" key={`${exam.title || "exam"}-${index}`} style={{ marginBottom: 22 }}>
+                          <div className="exam-print-heading">
+                            <div className="exam-top"><IconTile icon={FileCheck} color="#2563EB" background="#EAF1FF" /><span className="exam-year">SUJET INÉDIT {index + 1}</span></div>
+                            <h3>{exam.title || `Examen blanc ${index + 1}`}</h3>
+                            <p>{exam.instructions || "Lisez attentivement chaque question et répondez directement sur votre copie."}</p>
+                            <div className="exam-details"><span>Durée : {exam.duration || "Selon le modèle"}</span><span>Barème : {exam.total_points ?? "Selon le modèle"} points</span></div>
+                          </div>
+                          <div className="exam-print-content">
+                            {displaySections.map((section, sectionIndex) => (
+                              <section className="exam-question-section" key={sectionIndex}>
+                                <h4>{section.title || `Partie ${sectionIndex + 1}`}</h4>
+                                {section.type && <div className="exam-section-type">{section.type}</div>}
+                                {(section.questions || []).map((question, qIndex) => (
+                                  <div className="exam-question" key={qIndex}>
+                                    <strong className="exam-question-title">{question.number || qIndex + 1}. {question.question || question.enonce}</strong>
+                                    {question.options && <ul className="exam-options">{Object.entries(question.options).map(([letter, option]) => <li key={letter}><b>{letter}.</b> {option}</li>)}</ul>}
+                                    <details className="exam-correction" style={{ marginTop: 9 }}><summary>Voir le corrigé</summary><p><b>Réponse : </b>{(question.correct_answers || question.correctAnswers || []).join(", ") || "Voir explication"}</p><p>{question.correction || question.explanation || "Correction non fournie."}</p></details>
+                                  </div>
+                                ))}
+                              </section>
+                            ))}
+                            {Array.isArray(exam.coverage) && exam.coverage.length > 0 && <div className="exam-coverage"><b>Notions évaluées :</b> {exam.coverage.join(" · ")}</div>}
+                          </div>
+                          <div className="exam-print-footer">DN Med Study · Sujet d'entraînement universitaire</div>
+                          <button className="outline-button exam-print-button" type="button" onClick={printExam} style={{ marginTop: 18 }}><Download size={15} /> Imprimer / Enregistrer en PDF</button>
                         </article>
                       );
                     })}
@@ -4086,6 +4034,39 @@ onChange={e => {
         @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');
 
         * { box-sizing: border-box; }
+
+        .exam-print-target { background:#fff; border:1px solid #E5EAF1; border-radius:20px; padding:26px; box-shadow:0 8px 28px rgba(20,40,70,.06); color:#172B43; }
+        .exam-print-heading { padding-bottom:20px; border-bottom:2px solid #E8EEF7; }
+        .exam-print-heading h3 { margin:18px 0 8px; font-size:clamp(21px,3vw,27px); line-height:1.3; color:#142A43; letter-spacing:-.5px; }
+        .exam-print-heading > p { color:#5D6B7B; line-height:1.65; margin:0 0 15px; }
+        .exam-year { font-size:11px; font-weight:800; letter-spacing:1.4px; color:#2563EB; }
+        .exam-details { display:flex; flex-wrap:wrap; gap:9px; }
+        .exam-details span { background:#F1F5FA; color:#40536B; border-radius:9px; padding:8px 12px; font-size:12px; font-weight:700; }
+        .exam-question-section { margin-top:24px; break-inside:avoid-page; }
+        .exam-question-section h4 { margin:0 0 5px; padding:11px 14px; background:#EFF5FF; border-left:4px solid #2563EB; border-radius:8px; color:#174A91; font-size:17px; }
+        .exam-section-type { color:#718096; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:1px; margin:8px 0; }
+        .exam-question { padding:15px 3px; border-bottom:1px solid #E9EEF4; break-inside:avoid; }
+        .exam-question-title { display:block; color:#1D2F45; font-size:14px; line-height:1.7; }
+        .exam-options { margin:10px 0 0; padding-left:27px; color:#46566A; line-height:1.8; font-size:13px; }
+        .exam-correction summary { display:inline-block; cursor:pointer; color:#2563EB; font-size:12px; font-weight:800; padding:6px 10px; border-radius:7px; background:#EFF5FF; }
+        .exam-correction p { color:#46566A; font-size:13px; line-height:1.65; margin:8px 0; }
+        .exam-coverage { margin-top:20px; padding:12px 14px; background:#F7F9FC; border-radius:9px; color:#526174; font-size:12px; line-height:1.6; }
+        .exam-print-footer { margin-top:22px; padding-top:12px; border-top:1px solid #E8EEF4; color:#91A0B1; font-size:10px; text-align:center; }
+        @media print {
+          @page { size:A4; margin:16mm 14mm; }
+          body.printing-single-exam * { visibility:hidden !important; }
+          body.printing-single-exam .exam-print-target.is-printing-exam,
+          body.printing-single-exam .exam-print-target.is-printing-exam * { visibility:visible !important; }
+          body.printing-single-exam .exam-print-target.is-printing-exam { position:absolute !important; left:0 !important; top:0 !important; width:100% !important; max-width:none !important; margin:0 !important; padding:0 !important; border:0 !important; border-radius:0 !important; box-shadow:none !important; background:#fff !important; }
+          body.printing-single-exam .exam-print-button,
+          body.printing-single-exam .exam-correction summary { display:none !important; }
+          body.printing-single-exam .exam-correction { display:block !important; }
+          body.printing-single-exam .exam-correction > * { display:block !important; }
+          body.printing-single-exam .exam-print-heading h3 { font-size:21pt !important; }
+          body.printing-single-exam .exam-question-section h4 { background:#EEF3FA !important; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+          body.printing-single-exam .exam-question { break-inside:avoid; }
+          body.printing-single-exam .exam-print-footer { margin-top:18pt; }
+        }
 
         body {
           margin: 0;
