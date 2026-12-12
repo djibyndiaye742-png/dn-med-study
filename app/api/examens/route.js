@@ -17,9 +17,9 @@ const MODELS = [
 ];
 
 const MAX_DOCUMENTS = 30;
-const MAX_TOTAL_BYTES = 15 * 1024 * 1024;
+const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const MAX_TEXT_PER_DOCUMENT = 100000;
-const MAX_TOTAL_TEXT = 300000;
+const MAX_SUMMARY_LENGTH = 3000;
 
 const b2 = new S3Client({
   endpoint: process.env.B2_ENDPOINT,
@@ -31,7 +31,7 @@ const b2 = new S3Client({
 });
 
 /* =========================================
-   RÉPONSES ET ERREURS
+   RÉPONSES
 ========================================= */
 
 function jsonError(message, status = 400) {
@@ -40,10 +40,6 @@ function jsonError(message, status = 400) {
     { status }
   );
 }
-
-/* =========================================
-   EXTRACTION ET RÉPARATION DU JSON GEMINI
-========================================= */
 
 function extractJson(text) {
   let cleaned = String(text || "")
@@ -60,34 +56,25 @@ function extractJson(text) {
 
   try {
     return JSON.parse(cleaned);
-  } catch (firstError) {
+  } catch {
     try {
       return JSON.parse(jsonrepair(cleaned));
     } catch {
-      throw new Error(
-        "La réponse de Gemini est incomplète ou invalide. Réessaie avec moins d'examens."
-      );
+      throw new Error("Réponse Gemini invalide ou incomplète.");
     }
   }
 }
 
 /* =========================================
-   APPEL GEMINI AVEC GESTION DES ERREURS
+   GEMINI : UNE REQUÊTE COURTE PAR ÉTAPE
 ========================================= */
 
-async function callGemini(apiKey, parts, {
-  temperature = 0.2,
-  maxOutputTokens = 8192
-} = {}) {
-  let lastError = "Erreur Gemini.";
+async function callGemini(apiKey, parts, options = {}) {
+  let lastError = "Gemini n'a pas répondu.";
 
   for (const model of MODELS) {
     const controller = new AbortController();
-
-    const timeout = setTimeout(
-      () => controller.abort(),
-      45000
-    );
+    const timeout = setTimeout(() => controller.abort(), 22000);
 
     try {
       const response = await fetch(
@@ -99,15 +86,10 @@ async function callGemini(apiKey, parts, {
             "x-goog-api-key": apiKey
           },
           body: JSON.stringify({
-            contents: [
-              {
-                role: "user",
-                parts
-              }
-            ],
+            contents: [{ role: "user", parts }],
             generationConfig: {
-              temperature,
-              maxOutputTokens,
+              temperature: options.temperature ?? 0.2,
+              maxOutputTokens: options.maxOutputTokens ?? 4096,
               responseMimeType: "application/json"
             }
           }),
@@ -118,14 +100,9 @@ async function callGemini(apiKey, parts, {
       const data = await response.json();
 
       if (!response.ok) {
-        lastError =
-          data.error?.message || "Erreur de communication avec Gemini.";
+        lastError = data.error?.message || "Erreur Gemini.";
 
-        if (
-          response.status === 429 ||
-          response.status === 500 ||
-          response.status === 503
-        ) {
+        if ([429, 500, 503].includes(response.status)) {
           continue;
         }
 
@@ -140,37 +117,31 @@ async function callGemini(apiKey, parts, {
       }
 
       if (candidate.finishReason === "MAX_TOKENS") {
-        lastError =
-          "La réponse de Gemini est trop longue et a été coupée. Réduis le nombre d'examens demandés.";
-        continue;
+        throw new Error("La réponse Gemini a été coupée. Réessaie.");
       }
 
-      const rawText = candidate.content?.parts
+      const raw = candidate.content?.parts
         ?.map(part => part.text || "")
         .join("\n")
         .trim();
 
-      if (!rawText) {
-        lastError = "Gemini a retourné une réponse vide.";
+      if (!raw) {
+        lastError = "Réponse Gemini vide.";
         continue;
       }
 
-      try {
-        return extractJson(rawText);
-      } catch (error) {
-        lastError = error.message;
-        continue;
-      }
+      return extractJson(raw);
 
     } catch (error) {
-      lastError =
-        error.name === "AbortError"
-          ? "Gemini met trop de temps à répondre. Réessaie."
-          : error.message;
+      lastError = error.name === "AbortError"
+        ? "Gemini met trop de temps à répondre."
+        : error.message;
 
       if (
+        error.name === "AbortError" ||
         !/429|500|503|temporarily|unavailable/i.test(lastError)
       ) {
+        if (error.name === "AbortError") continue;
         throw new Error(lastError);
       }
 
@@ -192,9 +163,7 @@ async function authenticate(request) {
     ?.replace(/^Bearer\s+/i, "");
 
   if (!token) {
-    return {
-      error: jsonError("Connecte-toi pour continuer.", 401)
-    };
+    return { error: jsonError("Connecte-toi pour continuer.", 401) };
   }
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -206,10 +175,7 @@ async function authenticate(request) {
 
   if (!url || !anon || !serviceKey) {
     return {
-      error: jsonError(
-        "Configuration Supabase serveur incomplète.",
-        500
-      )
+      error: jsonError("Configuration Supabase serveur incomplète.", 500)
     };
   }
 
@@ -220,25 +186,16 @@ async function authenticate(request) {
     }
   });
 
-  const { data, error } =
-    await authClient.auth.getUser(token);
+  const { data, error } = await authClient.auth.getUser(token);
 
   if (error || !data?.user) {
-    return {
-      error: jsonError(
-        "Session invalide. Reconnecte-toi.",
-        401
-      )
-    };
+    return { error: jsonError("Session invalide. Reconnecte-toi.", 401) };
   }
 
   return {
     user: data.user,
-
     isAdmin:
-      String(data.user.email || "").toLowerCase() ===
-      ADMIN_EMAIL,
-
+      String(data.user.email || "").toLowerCase() === ADMIN_EMAIL,
     admin: createClient(url, serviceKey, {
       auth: {
         persistSession: false,
@@ -249,7 +206,7 @@ async function authenticate(request) {
 }
 
 /* =========================================
-   CONFIGURATION BACKBLAZE
+   BACKBLAZE
 ========================================= */
 
 function checkBackblazeConfiguration() {
@@ -261,20 +218,14 @@ function checkBackblazeConfiguration() {
     "B2_BUCKET"
   ];
 
-  const missing = required.filter(
-    key => !process.env[key]
-  );
+  const missing = required.filter(key => !process.env[key]);
 
   if (missing.length) {
     throw new Error(
-      `Configuration Backblaze incomplète : ${missing.join(", ")}.`
+      `Configuration Backblaze incomplète : ${missing.join(", ")}`
     );
   }
 }
-
-/* =========================================
-   LECTURE DU PDF DE RÉFÉRENCE
-========================================= */
 
 async function readPdfFromBackblaze(storageKey) {
   if (
@@ -295,13 +246,12 @@ async function readPdfFromBackblaze(storageKey) {
   );
 
   if (!result.Body) {
-    throw new Error(
-      "Impossible de lire le PDF depuis Backblaze."
-    );
+    throw new Error("Impossible de lire le PDF sur Backblaze.");
   }
 
-  const bytes = await result.Body.transformToByteArray();
-  const buffer = Buffer.from(bytes);
+  const buffer = Buffer.from(
+    await result.Body.transformToByteArray()
+  );
 
   if (
     !buffer.length ||
@@ -314,16 +264,13 @@ async function readPdfFromBackblaze(storageKey) {
 }
 
 /* =========================================
-   RECONNAISSANCE DES EXTENSIONS
+   DOCUMENTS PDF ET POWERPOINT
 ========================================= */
 
 function getCourseExtension(url, title) {
-  const titleMatch = String(title || "")
-    .match(/\.([a-z0-9]+)$/i);
+  const titleMatch = String(title || "").match(/\.([a-z0-9]+)$/i);
 
-  if (titleMatch) {
-    return titleMatch[1].toLowerCase();
-  }
+  if (titleMatch) return titleMatch[1].toLowerCase();
 
   const cleanUrl = String(url || "").split(/[?#]/)[0];
 
@@ -333,16 +280,11 @@ function getCourseExtension(url, title) {
       : cleanUrl;
 
     const match = pathname.match(/\.([a-z0-9]+)$/i);
-
     return match ? match[1].toLowerCase() : "";
   } catch {
     return "";
   }
 }
-
-/* =========================================
-   TÉLÉCHARGEMENT HTTPS OU BACKBLAZE
-========================================= */
 
 async function downloadCourse(url, title) {
   let buffer;
@@ -354,9 +296,7 @@ async function downloadCourse(url, title) {
       !storageKey.startsWith("courses/") ||
       storageKey.includes("..")
     ) {
-      throw new Error(
-        `Clé Backblaze invalide pour « ${title} ».`
-      );
+      throw new Error(`Clé Backblaze invalide pour ${title}.`);
     }
 
     checkBackblazeConfiguration();
@@ -369,14 +309,12 @@ async function downloadCourse(url, title) {
     );
 
     if (!result.Body) {
-      throw new Error(
-        `Impossible de lire « ${title} » sur Backblaze.`
-      );
+      throw new Error(`Impossible de lire ${title} sur Backblaze.`);
     }
 
-    const bytes = await result.Body.transformToByteArray();
-
-    buffer = Buffer.from(bytes);
+    buffer = Buffer.from(
+      await result.Body.transformToByteArray()
+    );
 
   } else if (/^https:\/\//i.test(url || "")) {
     const response = await fetch(url, {
@@ -384,331 +322,211 @@ async function downloadCourse(url, title) {
     });
 
     if (!response.ok) {
-      throw new Error(
-        `Impossible de télécharger « ${title} ».`
-      );
+      throw new Error(`Téléchargement impossible : ${title}.`);
     }
 
-    buffer = Buffer.from(
-      await response.arrayBuffer()
-    );
+    buffer = Buffer.from(await response.arrayBuffer());
 
   } else {
-    throw new Error(
-      `Lien invalide pour le cours « ${title} ».`
-    );
+    throw new Error(`Lien invalide pour ${title}.`);
   }
 
   if (!buffer.length) {
-    throw new Error(`Le document « ${title} » est vide.`);
+    throw new Error(`Le document ${title} est vide.`);
+  }
+
+  if (buffer.length > MAX_FILE_BYTES) {
+    throw new Error(`${title} dépasse la limite de 15 Mo.`);
   }
 
   return buffer;
 }
 
-/* =========================================
-   EXTRACTION PDF ET POWERPOINT
-========================================= */
-
 async function readCourseDocument(url, title) {
   const buffer = await downloadCourse(url, title);
-
   const extension = getCourseExtension(url, title);
 
-  const signature = buffer
-    .subarray(0, 8)
-    .toString("hex")
-    .toLowerCase();
-
-  /* PDF */
+  const signature = buffer.subarray(0, 8).toString("hex").toLowerCase();
 
   if (
     extension === "pdf" ||
     buffer.subarray(0, 4).toString() === "%PDF"
   ) {
     if (buffer.subarray(0, 4).toString() !== "%PDF") {
-      throw new Error(
-        `Le PDF « ${title} » est endommagé ou invalide.`
-      );
+      throw new Error(`PDF invalide : ${title}.`);
     }
 
-    return {
-      type: "pdf",
-      buffer
-    };
+    return { type: "pdf", buffer };
   }
 
-  /* POWERPOINT ANCIEN .PPT */
-
-  const oldPowerPointFormats = [
-    "ppt",
-    "pps",
-    "pot"
-  ];
+  const oldFormats = ["ppt", "pps", "pot"];
 
   if (
-    oldPowerPointFormats.includes(extension) ||
+    oldFormats.includes(extension) ||
     signature.startsWith("d0cf11e0a1b11ae1")
   ) {
-    try {
-      const markdown = await readOldPpt(
-        new Uint8Array(buffer)
-      );
+    const markdown = await readOldPpt(new Uint8Array(buffer));
+    const text = String(markdown || "").trim();
 
-      const text = String(markdown || "").trim();
-
-      if (!text) {
-        throw new Error(
-          "Aucun texte n'a été trouvé dans les diapositives."
-        );
-      }
-
-      if (text.length > MAX_TEXT_PER_DOCUMENT) {
-        throw new Error(
-          "La présentation dépasse la limite de texte autorisée."
-        );
-      }
-
-      return {
-        type: "powerpoint",
-        text
-      };
-
-    } catch (error) {
-      throw new Error(
-        `Erreur de lecture du PowerPoint « ${title} » : ${error.message}`
-      );
+    if (!text) throw new Error(`Aucun texte trouvé dans ${title}.`);
+    if (text.length > MAX_TEXT_PER_DOCUMENT) {
+      throw new Error(`${title} contient trop de texte.`);
     }
+
+    return { type: "powerpoint", text };
   }
 
-  /* POWERPOINT RÉCENT */
-
-  const newPowerPointFormats = [
-    "pptx",
-    "pptm",
-    "ppsx",
-    "ppsm",
-    "potx",
-    "potm"
+  const newFormats = [
+    "pptx", "pptm", "ppsx", "ppsm", "potx", "potm"
   ];
 
   if (
-    newPowerPointFormats.includes(extension) ||
+    newFormats.includes(extension) ||
     buffer.subarray(0, 2).toString() === "PK"
   ) {
-    try {
-      const markdown = await readPptx(
-        new Uint8Array(buffer)
-      );
+    const markdown = await readPptx(new Uint8Array(buffer));
+    const text = String(markdown || "").trim();
 
-      const text = String(markdown || "").trim();
-
-      if (!text) {
-        throw new Error(
-          "Aucun texte n'a été trouvé dans les diapositives."
-        );
-      }
-
-      if (text.length > MAX_TEXT_PER_DOCUMENT) {
-        throw new Error(
-          "La présentation dépasse la limite de texte autorisée."
-        );
-      }
-
-      return {
-        type: "powerpoint",
-        text
-      };
-
-    } catch (error) {
-      throw new Error(
-        `Erreur de lecture du PowerPoint « ${title} » : ${error.message}`
-      );
+    if (!text) throw new Error(`Aucun texte trouvé dans ${title}.`);
+    if (text.length > MAX_TEXT_PER_DOCUMENT) {
+      throw new Error(`${title} contient trop de texte.`);
     }
+
+    return { type: "powerpoint", text };
   }
 
   throw new Error(
-    `Format non reconnu pour « ${title} ». Utilise un PDF ou un PowerPoint.`
+    `Format non reconnu pour ${title}. Utilise un PDF ou un PowerPoint.`
   );
 }
 
 /* =========================================
-   VALIDATION DES EXAMENS
+   VÉRIFICATION D'UN EXAMEN
 ========================================= */
 
-function validateGeneratedExams(result, count) {
-  if (!result || !Array.isArray(result.exams)) {
-    throw new Error(
-      "Gemini n'a pas retourné la liste des examens attendue."
-    );
+function validateExam(exam) {
+  if (
+    !exam ||
+    typeof exam !== "object" ||
+    !Array.isArray(exam.questions) ||
+    exam.questions.length === 0
+  ) {
+    throw new Error("L'examen généré est incomplet.");
   }
 
-  if (result.exams.length !== count) {
-    throw new Error(
-      `Gemini a retourné ${result.exams.length} examen(s) au lieu de ${count}. Réessaie avec un nombre inférieur.`
-    );
-  }
-
-  for (let index = 0; index < result.exams.length; index++) {
-    const exam = result.exams[index];
-
+  for (const question of exam.questions) {
     if (
-      !exam ||
-      typeof exam !== "object" ||
-      !Array.isArray(exam.questions) ||
-      exam.questions.length === 0
+      !question ||
+      typeof question.question !== "string" ||
+      !question.question.trim()
     ) {
-      throw new Error(
-        `L'examen ${index + 1} est incomplet ou ne contient aucune question. Relance la génération.`
-      );
-    }
-
-    for (const question of exam.questions) {
-      if (
-        !question.question ||
-        typeof question.question !== "string"
-      ) {
-        throw new Error(
-          `Une question de l'examen ${index + 1} est incomplète.`
-        );
-      }
+      throw new Error("Une question générée est incomplète.");
     }
   }
 
-  return result.exams;
+  return exam;
 }
 
 /* =========================================
-   ROUTE POST
+   RÉCUPÉRER UN JOB
+========================================= */
+
+async function getJob(admin, jobId, userId) {
+  if (!jobId) throw new Error("Identifiant de génération manquant.");
+
+  const { data: job, error } = await admin
+    .from("exam_generation_jobs")
+    .select("*")
+    .eq("id", jobId)
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (error) throw error;
+  if (!job) throw new Error("Génération introuvable.");
+
+  return job;
+}
+
+/* =========================================
+   POST
 ========================================= */
 
 export async function POST(request) {
   try {
     const auth = await authenticate(request);
-
-    if (auth.error) {
-      return auth.error;
-    }
+    if (auth.error) return auth.error;
 
     const apiKey = process.env.GEMINI_API_KEY;
-
     if (!apiKey) {
-      return jsonError(
-        "GEMINI_API_KEY est absente de Vercel.",
-        500
-      );
+      return jsonError("GEMINI_API_KEY est absente de Vercel.", 500);
     }
 
-    const contentType =
-      request.headers.get("content-type") || "";
+    const body = await request.json();
 
-    let action;
-    let subjectId;
-    let body;
-
-    if (contentType.includes("multipart/form-data")) {
-      const formData = await request.formData();
-
-      action = String(formData.get("action") || "");
-      subjectId = String(formData.get("subjectId") || "");
-
-    } else {
-      body = await request.json();
-
-      action = String(body.action || "");
-      subjectId = String(body.subjectId || "");
-    }
-
-    if (!subjectId) {
-      return jsonError("Sélectionne une matière.");
-    }
+    const action = String(body.action || "");
+    const subjectId = String(body.subjectId || "");
 
     /* =====================================
-       CONFIGURER LE MODÈLE D'EXAMEN
+       CONFIGURER LE MODÈLE
     ===================================== */
 
     if (action === "configure") {
       if (!auth.isAdmin) {
-        return jsonError(
-          "Réservé à l'administrateur.",
-          403
-        );
+        return jsonError("Réservé à l'administrateur.", 403);
       }
 
-      const storageKey = String(
-        body?.storageKey || ""
-      );
+      if (!subjectId) return jsonError("Sélectionne une matière.");
 
+      const storageKey = String(body.storageKey || "");
       const referenceName = String(
-        body?.referenceName || "sujet-reference.pdf"
+        body.referenceName || "sujet-reference.pdf"
       );
 
       if (!storageKey) {
-        return jsonError(
-          "Clé du PDF Backblaze manquante."
-        );
+        return jsonError("Clé du PDF Backblaze manquante.");
       }
 
       if (!referenceName.toLowerCase().endsWith(".pdf")) {
-        return jsonError(
-          "Le sujet de référence doit être un PDF."
-        );
+        return jsonError("Le sujet de référence doit être un PDF.");
       }
 
-      const { data: subject, error: subjectError } =
-        await auth.admin
-          .from("matieres")
-          .select("id,nom,universite,filiere,niveau,semestre")
-          .eq("id", subjectId)
-          .maybeSingle();
+      const { data: subject, error: subjectError } = await auth.admin
+        .from("matieres")
+        .select("id,nom,universite,filiere,niveau,semestre")
+        .eq("id", subjectId)
+        .maybeSingle();
 
       if (subjectError) throw subjectError;
+      if (!subject) return jsonError("Matière introuvable.", 404);
 
-      if (!subject) {
-        return jsonError("Matière introuvable.", 404);
-      }
+      const referenceBytes = await readPdfFromBackblaze(storageKey);
 
-      const referenceBytes =
-        await readPdfFromBackblaze(storageKey);
+      const prompt = `Analyse ce sujet universitaire UNIQUEMENT pour identifier sa présentation et sa structure.
 
-      const analysisPrompt = `Tu es un analyste d'épreuves universitaires.
+Ne reprends aucune question, réponse, notion scientifique ou donnée de fond.
 
-Analyse le PDF joint UNIQUEMENT pour en extraire le FORMAT et la STRUCTURE.
-
-Il est STRICTEMENT INTERDIT d'extraire, mémoriser, reformuler ou réutiliser ses questions, réponses, thèmes scientifiques, cas cliniques ou faits de contenu.
-
-Ignore totalement le fond scientifique.
-
-Retourne un JSON strict avec ces champs :
+Retourne un JSON avec :
 {
-"type_epreuve":"...",
-"duree":"... ou null",
-"bareme":"... ou null",
+"type_epreuve":"",
+"duree":null,
+"bareme":null,
 "consignes_generales":[],
 "sections":[
-{
-"ordre":1,
-"intitule":"...",
-"type_questions":"QCM/QROC/cas clinique/...",
-"nombre_questions":0,
-"points":null,
-"sous_structure":"..."
-}
+{"ordre":1,"intitule":"","type_questions":"","nombre_questions":0,"points":null,"sous_structure":""}
 ],
 "types_questions":[],
-"presentation":"...",
+"presentation":"",
 "regles_de_mise_en_page":[],
 "elements_variables_a_conserver":[],
-"resume_format":"Description concise et précise du modèle à reproduire"
+"resume_format":""
 }
 
-Si une information n'est pas visible, utilise null ou indique qu'elle est inconnue.
-Ne cite aucune question du sujet.`;
+Si une information est inconnue, utilise null.`;
 
       const profile = await callGemini(
         apiKey,
         [
-          { text: analysisPrompt },
+          { text: prompt },
           {
             inlineData: {
               mimeType: "application/pdf",
@@ -716,10 +534,7 @@ Ne cite aucune question du sujet.`;
             }
           }
         ],
-        {
-          temperature: 0.1,
-          maxOutputTokens: 3500
-        }
+        { temperature: 0.1, maxOutputTokens: 3000 }
       );
 
       const safeName = referenceName.replace(
@@ -730,37 +545,34 @@ Ne cite aucune question du sujet.`;
       const storagePath =
         `exam-templates/${subjectId}/${Date.now()}_${safeName}`;
 
-      const { error: uploadError } =
-        await auth.admin.storage
-          .from(BUCKET)
-          .upload(storagePath, referenceBytes, {
-            contentType: "application/pdf",
-            upsert: true,
-            cacheControl: "3600"
-          });
+      const { error: uploadError } = await auth.admin.storage
+        .from(BUCKET)
+        .upload(storagePath, referenceBytes, {
+          contentType: "application/pdf",
+          upsert: true,
+          cacheControl: "3600"
+        });
 
       if (uploadError) throw uploadError;
 
-      const { data: publicData } =
-        auth.admin.storage
-          .from(BUCKET)
-          .getPublicUrl(storagePath);
+      const { data: publicData } = auth.admin.storage
+        .from(BUCKET)
+        .getPublicUrl(storagePath);
 
-      const { error: saveError } =
-        await auth.admin
-          .from("exam_templates")
-          .upsert({
-            subject_id: subjectId,
-            subject_name: subject.nom,
-            reference_path: storagePath,
-            reference_url: publicData?.publicUrl || null,
-            reference_name: referenceName,
-            format_profile: profile,
-            created_by: auth.user.id,
-            updated_at: new Date().toISOString()
-          }, {
-            onConflict: "subject_id"
-          });
+      const { error: saveError } = await auth.admin
+        .from("exam_templates")
+        .upsert({
+          subject_id: subjectId,
+          subject_name: subject.nom,
+          reference_path: storagePath,
+          reference_url: publicData?.publicUrl || null,
+          reference_name: referenceName,
+          format_profile: profile,
+          created_by: auth.user.id,
+          updated_at: new Date().toISOString()
+        }, {
+          onConflict: "subject_id"
+        });
 
       if (saveError) throw saveError;
 
@@ -768,201 +580,347 @@ Ne cite aucune question du sujet.`;
         success: true,
         subject: subject.nom,
         formatProfile: profile,
-        message:
-          `Modèle de présentation enregistré pour ${subject.nom}.`
+        message: `Modèle enregistré pour ${subject.nom}.`
       });
     }
 
     /* =====================================
-       GÉNÉRER LES EXAMENS
+       DÉMARRER UNE GÉNÉRATION
     ===================================== */
 
-    if (action === "generate") {
+    if (action === "start") {
+      if (!subjectId) return jsonError("Sélectionne une matière.");
+
       const count = Math.max(
         1,
-        Math.min(5, Number(body?.count) || 1)
+        Math.min(5, Number(body.count) || 1)
       );
 
-      const { data: template, error: templateError } =
-        await auth.admin
-          .from("exam_templates")
-          .select("format_profile,subject_name")
-          .eq("subject_id", subjectId)
-          .maybeSingle();
+      const { data: template, error: templateError } = await auth.admin
+        .from("exam_templates")
+        .select("format_profile,subject_name")
+        .eq("subject_id", subjectId)
+        .maybeSingle();
 
       if (templateError) throw templateError;
 
       if (!template?.format_profile) {
         return jsonError(
-          "Aucun modèle d'examen n'a encore été configuré pour cette matière par l'administrateur.",
+          "Aucun modèle d'examen n'a été configuré pour cette matière.",
           404
         );
       }
 
-      const { data: subject, error: subjectError } =
-        await auth.admin
-          .from("matieres")
-          .select("id,nom,universite,filiere,niveau,semestre")
-          .eq("id", subjectId)
-          .maybeSingle();
+      const { data: subject, error: subjectError } = await auth.admin
+        .from("matieres")
+        .select("id,nom,universite,filiere,niveau,semestre")
+        .eq("id", subjectId)
+        .maybeSingle();
 
       if (subjectError) throw subjectError;
+      if (!subject) return jsonError("Matière introuvable.", 404);
 
-      if (!subject) {
-        return jsonError("Matière introuvable.", 404);
-      }
-
-      const { data: courses, error: coursesError } =
-        await auth.admin
-          .from("cours")
-          .select("id,titre,url,pdf_url")
-          .eq("matiere_id", subjectId)
-          .order("created_at", { ascending: true });
+      const { data: courses, error: coursesError } = await auth.admin
+        .from("cours")
+        .select("id,titre,url,pdf_url")
+        .eq("matiere_id", subjectId)
+        .order("created_at", { ascending: true });
 
       if (coursesError) throw coursesError;
 
-      const programCourses = (courses || []).filter(
-        course => course.pdf_url || course.url
+      const documents = (courses || [])
+        .filter(course => course.pdf_url || course.url)
+        .map(course => ({
+          id: course.id,
+          title: course.titre || "Cours sans titre",
+          url: course.pdf_url || course.url
+        }));
+
+      if (!documents.length) {
+        return jsonError("Aucun cours publié dans cette matière.");
+      }
+
+      if (documents.length > MAX_DOCUMENTS) {
+        return jsonError(
+          `La matière contient ${documents.length} documents. Maximum : ${MAX_DOCUMENTS}.`
+        );
+      }
+
+      const { data: job, error: jobError } = await auth.admin
+        .from("exam_generation_jobs")
+        .insert({
+          user_id: auth.user.id,
+          subject_id: subjectId,
+          subject_name: subject.nom,
+          requested_count: count,
+          status: "processing",
+          documents,
+          summaries: [],
+          exams: []
+        })
+        .select("id")
+        .single();
+
+      if (jobError) throw jobError;
+
+      return NextResponse.json({
+        success: true,
+        jobId: job.id,
+        totalDocuments: documents.length,
+        processedDocuments: 0,
+        status: "processing",
+        message: `Génération démarrée : ${documents.length} documents à analyser.`
+      });
+    }
+
+    /* =====================================
+       TRAITER UN DOCUMENT
+    ===================================== */
+
+    if (action === "process") {
+      const job = await getJob(
+        auth.admin,
+        body.jobId,
+        auth.user.id
       );
 
-      if (!programCourses.length) {
-        return jsonError(
-          "Aucun cours n'est publié dans cette matière."
-        );
+      if (job.status === "error") {
+        return jsonError(job.error || "La génération a échoué.");
       }
 
-      if (programCourses.length > MAX_DOCUMENTS) {
-        return jsonError(
-          `Cette matière contient ${programCourses.length} documents. La limite est de ${MAX_DOCUMENTS} documents par génération.`,
-          413
-        );
-      }
+      const documents = Array.isArray(job.documents)
+        ? job.documents
+        : [];
 
-      const documentParts = [];
+      const summaries = Array.isArray(job.summaries)
+        ? job.summaries
+        : [];
 
-      let totalBytes = 0;
-      let totalText = 0;
-      let pdfCount = 0;
-      let powerpointCount = 0;
-
-      /* LECTURE DE CHAQUE DOCUMENT */
-
-      for (const course of programCourses) {
-        const title =
-          course.titre || "Cours sans titre";
-
-        const url =
-          course.pdf_url || course.url;
-
-        const document = await readCourseDocument(
-          url,
-          title
-        );
-
-        totalBytes += document.buffer?.length || 0;
-
-        if (totalBytes > MAX_TOTAL_BYTES) {
-          return jsonError(
-            "Les PDF dépassent ensemble 15 Mo. Réduis leur taille ou divise les documents pour continuer.",
-            413
-          );
-        }
-
-        documentParts.push({
-          text: `DOCUMENT DU PROGRAMME : ${title}`
+      if (summaries.length >= documents.length) {
+        return NextResponse.json({
+          success: true,
+          done: true,
+          processedDocuments: summaries.length,
+          totalDocuments: documents.length,
+          message: "Tous les documents ont été analysés."
         });
+      }
 
-        if (document.type === "pdf") {
-          pdfCount++;
+      const document = documents[summaries.length];
 
-          documentParts.push({
+      try {
+        const content = await readCourseDocument(
+          document.url,
+          document.title
+        );
+
+        const prompt = `Tu es un professeur de médecine chargé de préparer des examens universitaires.
+
+Analyse le cours fourni et produis une synthèse scientifique fiable et structurée.
+
+Consignes :
+- Extrais les notions réellement présentes dans le document.
+- Conserve les définitions, classifications, mécanismes, signes cliniques, diagnostics, traitements et points importants lorsqu'ils existent.
+- Ne complète pas avec des informations inventées.
+- Repère les notions qui peuvent faire l'objet de questions d'examen.
+- Sois précis et pédagogique.
+- Ne dépasse pas environ 1800 mots.
+
+Retourne uniquement ce JSON :
+{
+"title":"${String(document.title).replace(/"/g, "'")}",
+"summary":"Synthèse structurée du cours",
+"key_points":["point important"],
+"possible_questions":["notion pouvant être évaluée"]
+}`;
+
+        const parts = [{ text: prompt }];
+
+        if (content.type === "pdf") {
+          parts.push({
             inlineData: {
               mimeType: "application/pdf",
-              data: document.buffer.toString("base64")
+              data: content.buffer.toString("base64")
             }
           });
-        }
-
-        if (document.type === "powerpoint") {
-          powerpointCount++;
-
-          totalText += document.text.length;
-
-          if (totalText > MAX_TOTAL_TEXT) {
-            return jsonError(
-              "Le texte extrait des PowerPoint est trop volumineux. Divise les présentations en plusieurs documents.",
-              413
-            );
-          }
-
-          documentParts.push({
-            text:
-              `CONTENU DES DIAPOSITIVES : ${title}\n\n${document.text}`
+        } else {
+          parts.push({
+            text: `CONTENU DU POWERPOINT :\n${content.text}`
           });
         }
+
+        const result = await callGemini(apiKey, parts, {
+          temperature: 0.15,
+          maxOutputTokens: 3500
+        });
+
+        if (!result.summary) {
+          throw new Error(`Synthèse vide pour ${document.title}.`);
+        }
+
+        const summary = {
+          title: document.title,
+          summary: String(result.summary).slice(0, MAX_SUMMARY_LENGTH),
+          key_points: Array.isArray(result.key_points)
+            ? result.key_points.slice(0, 30)
+            : [],
+          possible_questions: Array.isArray(result.possible_questions)
+            ? result.possible_questions.slice(0, 30)
+            : []
+        };
+
+        const updatedSummaries = [...summaries, summary];
+
+        const { error: updateError } = await auth.admin
+          .from("exam_generation_jobs")
+          .update({
+            summaries: updatedSummaries,
+            updated_at: new Date().toISOString()
+          })
+          .eq("id", job.id)
+          .eq("user_id", auth.user.id);
+
+        if (updateError) throw updateError;
+
+        return NextResponse.json({
+          success: true,
+          done: updatedSummaries.length >= documents.length,
+          processedDocuments: updatedSummaries.length,
+          totalDocuments: documents.length,
+          currentDocument: document.title,
+          message: `Document ${updatedSummaries.length}/${documents.length} analysé.`
+        });
+
+      } catch (error) {
+        await auth.admin
+          .from("exam_generation_jobs")
+          .update({
+            status: "error",
+            error: error.message,
+            updated_at: new Date().toISOString()
+          })
+          .eq("id", job.id);
+
+        throw error;
+      }
+    }
+
+    /* =====================================
+       GÉNÉRER UN EXAMEN À LA FOIS
+    ===================================== */
+
+    if (action === "generate_next") {
+      const job = await getJob(
+        auth.admin,
+        body.jobId,
+        auth.user.id
+      );
+
+      const documents = Array.isArray(job.documents)
+        ? job.documents
+        : [];
+
+      const summaries = Array.isArray(job.summaries)
+        ? job.summaries
+        : [];
+
+      const exams = Array.isArray(job.exams)
+        ? job.exams
+        : [];
+
+      if (summaries.length !== documents.length) {
+        return jsonError(
+          "Tous les documents doivent être analysés avant la génération."
+        );
       }
 
-      /* RÉCUPÉRER LES EXAMENS PRÉCÉDENTS */
+      if (exams.length >= job.requested_count) {
+        return NextResponse.json({
+          success: true,
+          done: true,
+          exams,
+          generatedCount: exams.length,
+          requestedCount: job.requested_count,
+          message: "Tous les examens sont prêts."
+        });
+      }
 
-      const { data: previous } =
-        await auth.admin
-          .from("generated_exams")
-          .select("content,created_at")
-          .eq("subject_id", subjectId)
-          .order("created_at", { ascending: false })
-          .limit(8);
+      const { data: template, error: templateError } = await auth.admin
+        .from("exam_templates")
+        .select("format_profile")
+        .eq("subject_id", job.subject_id)
+        .maybeSingle();
+
+      if (templateError) throw templateError;
+
+      if (!template?.format_profile) {
+        throw new Error("Le modèle de présentation est introuvable.");
+      }
+
+      const { data: subject, error: subjectError } = await auth.admin
+        .from("matieres")
+        .select("id,nom,universite,filiere,niveau,semestre")
+        .eq("id", job.subject_id)
+        .maybeSingle();
+
+      if (subjectError) throw subjectError;
+      if (!subject) throw new Error("Matière introuvable.");
+
+      const { data: previous } = await auth.admin
+        .from("generated_exams")
+        .select("content,created_at")
+        .eq("subject_id", job.subject_id)
+        .order("created_at", { ascending: false })
+        .limit(8);
 
       const previousStems = (previous || [])
         .flatMap(row =>
           (row.content?.questions || [])
-            .map(q => q.question || q.enonce || "")
+            .map(question => question.question || question.enonce || "")
         )
         .filter(Boolean)
         .slice(0, 80);
 
-      /* CONSIGNES DE GÉNÉRATION */
+      const examNumber = exams.length + 1;
 
-      const generationPrompt = `Tu es un jury universitaire expérimenté de la FMPOS.
+      const prompt = `Tu es un jury universitaire expérimenté de la FMPOS.
 
-Tu dois créer exactement ${count} examen(s) inédit(s) pour la matière « ${subject.nom} ».
+Crée UN SEUL examen blanc inédit pour la matière « ${subject.nom} ».
 
 NIVEAU : ${subject.niveau || "Non précisé"}
 FILIÈRE : ${subject.filiere || "Non précisée"}
 UNIVERSITÉ : ${subject.universite || "Non précisée"}
 
+C'est l'examen numéro ${examNumber} sur ${job.requested_count}.
+
 MODÈLE DE PRÉSENTATION :
 ${JSON.stringify(template.format_profile)}
 
-Le modèle sert uniquement à reproduire la forme, la structure, les consignes, les types de questions, la durée et le barème.
-Ne reproduis aucune question du modèle.
-
 SOURCE SCIENTIFIQUE :
-Les documents transmis représentent le programme de la matière.
-Ils comprennent des PDF et des présentations PowerPoint.
-Utilise leur contenu réel.
+Voici les synthèses des cours publiés dans cette matière :
+${JSON.stringify(summaries)}
+
+Utilise exclusivement ces contenus scientifiques.
 Répartis les questions sur les différents cours.
 N'invente aucune notion absente des documents.
-Ne néglige pas les chapitres moins volumineux.
+Respecte le niveau universitaire.
 
 ANTI-RÉPÉTITION :
-Ne reprends pas les questions des anciens examens :
+Ne reprends pas ces anciennes questions :
 ${JSON.stringify(previousStems)}
 
 EXIGENCES :
-- Questions scientifiquement exactes.
-- Questions sans ambiguïté.
-- Niveau universitaire adapté.
-- Corrigé détaillé et fidèle aux documents.
-- Respect du modèle de présentation.
-- Examens différents entre eux.
-- Le champ questions doit contenir toutes les questions dans l'ordre.
-- Les questions des sections doivent également figurer dans questions.
+- Questions scientifiquement exactes et sans ambiguïté.
+- Corrigé détaillé et fidèle aux cours.
+- Respect de la structure du modèle.
+- Questions réparties entre les chapitres.
+- L'examen doit être différent des précédents.
 
-FORMAT JSON OBLIGATOIRE :
+FORMAT JSON :
 {
   "exams": [
     {
-      "title": "Examen blanc 1",
+      "title": "Examen blanc ${examNumber}",
       "instructions": "...",
       "duration": "...",
       "total_points": 20,
@@ -1003,72 +961,103 @@ FORMAT JSON OBLIGATOIRE :
   ]
 }
 
-Retourne exactement ${count} examens.
-Retourne uniquement du JSON valide.
-N'ajoute aucun commentaire avant ou après le JSON.`;
-
-      /* APPEL GEMINI */
+Retourne exactement un examen dans le tableau exams.
+Retourne uniquement du JSON valide.`;
 
       const generated = await callGemini(
         apiKey,
-        [
-          { text: generationPrompt },
-          ...documentParts
-        ],
+        [{ text: prompt }],
         {
           temperature: 0.35,
-          maxOutputTokens: 20000
+          maxOutputTokens: 7000
         }
       );
 
-      /* VALIDATION */
+      if (!Array.isArray(generated.exams) || generated.exams.length !== 1) {
+        throw new Error("Gemini n'a pas retourné exactement un examen.");
+      }
 
-      const exams = validateGeneratedExams(
-        generated,
-        count
-      );
+      const exam = validateExam(generated.exams[0]);
 
-      /* SAUVEGARDE */
-
-      const records = exams.map((exam, index) => ({
-        subject_id: subjectId,
+      const record = {
+        subject_id: job.subject_id,
         subject_name: subject.nom,
         user_id: auth.user.id,
-        title:
-          exam.title ||
-          `Examen blanc ${index + 1} — ${subject.nom}`,
-        exam_number: index + 1,
+        title: exam.title || `Examen blanc ${examNumber} — ${subject.nom}`,
+        exam_number: examNumber,
         content: exam
-      }));
+      };
 
-      const { error: saveError } =
-        await auth.admin
-          .from("generated_exams")
-          .insert(records);
+      const { error: saveError } = await auth.admin
+        .from("generated_exams")
+        .insert(record);
 
       if (saveError) throw saveError;
 
+      const updatedExams = [...exams, exam];
+      const done = updatedExams.length >= job.requested_count;
+
+      const { error: updateError } = await auth.admin
+        .from("exam_generation_jobs")
+        .update({
+          exams: updatedExams,
+          status: done ? "completed" : "generating",
+          updated_at: new Date().toISOString()
+        })
+        .eq("id", job.id)
+        .eq("user_id", auth.user.id);
+
+      if (updateError) throw updateError;
+
       return NextResponse.json({
         success: true,
-        subject: subject.nom,
-        exams,
-        message:
-          `${count} examen(s) généré(s) à partir de ${programCourses.length} documents : ${pdfCount} PDF et ${powerpointCount} PowerPoint.`
+        done,
+        exams: updatedExams,
+        generatedCount: updatedExams.length,
+        requestedCount: job.requested_count,
+        message: done
+          ? "Tous les examens ont été générés et sauvegardés."
+          : `Examen ${updatedExams.length}/${job.requested_count} généré.`
+      });
+    }
+
+    /* =====================================
+       CONSULTER LA PROGRESSION
+    ===================================== */
+
+    if (action === "status") {
+      const job = await getJob(
+        auth.admin,
+        body.jobId,
+        auth.user.id
+      );
+
+      return NextResponse.json({
+        success: true,
+        status: job.status,
+        processedDocuments: Array.isArray(job.summaries)
+          ? job.summaries.length
+          : 0,
+        totalDocuments: Array.isArray(job.documents)
+          ? job.documents.length
+          : 0,
+        generatedCount: Array.isArray(job.exams)
+          ? job.exams.length
+          : 0,
+        requestedCount: job.requested_count,
+        exams: job.exams || [],
+        error: job.error
       });
     }
 
     return jsonError("Action inconnue.");
 
   } catch (error) {
-    console.error(
-      "ERREUR GÉNÉRATEUR EXAMENS :",
-      error
-    );
+    console.error("ERREUR GÉNÉRATEUR EXAMENS :", error);
 
     return jsonError(
-      error.message ||
-        "Une erreur est survenue pendant la génération.",
+      error.message || "Erreur pendant la génération.",
       500
     );
   }
-                                  }
+         }
