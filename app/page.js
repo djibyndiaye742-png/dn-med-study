@@ -3091,31 +3091,39 @@ const response = await fetch("/api/ia", {
                   <div className="generated-exam-list" style={{ marginBottom: 24 }}>
                     <SectionTitle eyebrow="NOUVEAUX SUJETS" title={`${generatedExams.length} examen(s) généré(s)`} description="Les corrigés sont accessibles sous chaque sujet." />
                     {generatedExams.map((exam, index) => {
-                      const questions = exam.questions || (exam.sections || []).flatMap(section => section.questions || []);
+                      // Gemini peut placer toutes les questions dans exam.questions
+                      // et laisser exam.sections sans questions. On les rattache alors
+                      // à la première partie pour qu'elles apparaissent à l'écran et au PDF.
+                      const rootQuestions = Array.isArray(exam.questions) ? exam.questions : [];
+                      const originalSections = Array.isArray(exam.sections) ? exam.sections : [];
+                      const hasSectionQuestions = originalSections.some(section =>
+                        Array.isArray(section.questions) && section.questions.length > 0
+                      );
+                      const displaySections = originalSections.length
+                        ? originalSections.map((section, sectionIndex) => ({
+                            ...section,
+                            questions: Array.isArray(section.questions) && section.questions.length
+                              ? section.questions
+                              : (!hasSectionQuestions && sectionIndex === 0 ? rootQuestions : [])
+                          }))
+                        : [{ title: "Questions", questions: rootQuestions }];
                       return (
                         <article className="exam-card" key={`${exam.title || "exam"}-${index}`} style={{ marginBottom: 16 }}>
                           <div className="exam-top"><IconTile icon={FileCheck} color="#2563EB" background="#EAF1FF" /><span className="exam-year">Sujet inédit {index + 1}</span></div>
                           <h3>{exam.title || `Examen blanc ${index + 1}`}</h3>
                           <p>{exam.instructions || "Consignes de l'épreuve"}</p>
                           <div className="exam-details"><span>Durée : {exam.duration || "Selon le modèle"}</span><span>Barème : {exam.total_points ?? "Selon le modèle"} points</span></div>
-                          {(exam.sections || []).map((section, sectionIndex) => (
+                          {displaySections.map((section, sectionIndex) => (
                             <section key={sectionIndex} style={{ marginTop: 18 }}>
                               <h4>{section.title || `Partie ${sectionIndex + 1}`}</h4>
                               {(section.questions || []).map((question, qIndex) => (
                                 <div key={qIndex} style={{ padding: "12px 0", borderTop: "1px solid #E9EEF4" }}>
                                   <strong>{question.number || qIndex + 1}. {question.question || question.enonce}</strong>
                                   {question.options && <ul>{Object.entries(question.options).map(([letter, option]) => <li key={letter}><b>{letter}.</b> {option}</li>)}</ul>}
-                                  <details style={{ marginTop: 8 }}><summary style={{ cursor: "pointer", color: "#2563EB", fontWeight: 700 }}>Voir le corrigé</summary><p><b>Réponse : </b>{(question.correct_answers || question.correctAnswers || []).join(", ") || "Voir explication"}</p><p>{question.correction || question.explanation || ""}</p></details>
+                                  <details style={{ marginTop: 8 }}><summary style={{ cursor: "pointer", color: "#2563EB", fontWeight: 700 }}>Voir le corrigé</summary><p><b>Réponse : </b>{Array.isArray(question.correct_answers || question.correctAnswers) ? (question.correct_answers || question.correctAnswers).join(", ") : (question.correct_answers || question.correctAnswers || "Voir explication")}</p><p>{question.correction || question.explanation || ""}</p></details>
                                 </div>
                               ))}
                             </section>
-                          ))}
-                          {!(exam.sections || []).length && questions.map((question, qIndex) => (
-                            <div key={qIndex} style={{ padding: "12px 0", borderTop: "1px solid #E9EEF4" }}>
-                              <strong>{question.number || qIndex + 1}. {question.question || question.enonce}</strong>
-                              {question.options && <ul>{Object.entries(question.options).map(([letter, option]) => <li key={letter}><b>{letter}.</b> {option}</li>)}</ul>}
-                              <details style={{ marginTop: 8 }}><summary style={{ cursor: "pointer", color: "#2563EB", fontWeight: 700 }}>Voir le corrigé</summary><p><b>Réponse : </b>{(question.correct_answers || question.correctAnswers || []).join(", ")}</p><p>{question.correction || question.explanation || ""}</p></details>
-                            </div>
                           ))}
                           <button className="outline-button" type="button" onClick={() => window.print()} style={{ marginTop: 14 }}><Download size={15} /> Imprimer / Enregistrer en PDF</button>
                         </article>
