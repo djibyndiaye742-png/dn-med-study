@@ -1766,101 +1766,71 @@ async function ajouterLecon(e) {
   }
 
   /* CONFIGURER LE MODÈLE PERMANENT D'EXAMEN */
-async function configurerModeleExamen(e) {
-  e.preventDefault();
+  async function configurerModeleExamen(e) {
+    e.preventDefault();
 
-  if (!isAdmin) return;
+    if (!isAdmin) return;
+    if (!templateSubjectId || !templateFile) {
+      return alert("Sélectionne une matière et ajoute son ancien sujet PDF.");
+    }
+    if (templateFile.type !== "application/pdf" &&
+        !templateFile.name.toLowerCase().endsWith(".pdf")) {
+      return alert("Le sujet de référence doit être au format PDF.");
+    }
 
-  if (!templateSubjectId || !templateFile) {
-    return alert("Sélectionne une matière et ajoute son ancien sujet PDF.");
+    setTemplateBusy(true);
+    try {
+      const {
+        data: { session },
+        error: sessionError
+      } = await supabase.auth.getSession();
+
+      if (sessionError || !session?.access_token) {
+        throw new Error("Reconnecte-toi à ton compte administrateur.");
+      }
+
+      // Le fichier passe par le même stockage Backblaze déjà utilisé
+      // pour les cours. Aucun envoi multipart vers l'API examens.
+      const uploadedUrl = await envoyerPDF(templateFile);
+      if (!uploadedUrl || !uploadedUrl.startsWith("b2://")) {
+        throw new Error("Le téléversement du sujet de référence a échoué.");
+      }
+
+      const storageKey = uploadedUrl.slice("b2://".length);
+      const response = await fetch("/api/examens", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({
+          action: "configure",
+          subjectId: templateSubjectId,
+          storageKey,
+          referenceName: templateFile.name
+        })
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || "Impossible d'enregistrer le modèle.");
+      }
+
+      const subject = subjects.find(item => item.id === templateSubjectId);
+      alert(data.message || `Modèle enregistré pour ${subject?.nom || "la matière"}.`);
+      setTemplateSubjectId("");
+      setTemplateFile(null);
+      setModal("");
+    } catch (error) {
+      console.error("Configuration du modèle :", error);
+      alert(error.message || "Erreur pendant l'enregistrement du modèle.");
+    } finally {
+      setTemplateBusy(false);
+      setUploading(false);
+    }
   }
 
-  if (templateFile.type !== "application/pdf") {
-    return alert("Le sujet doit être au format PDF.");
-  }
-
-  setTemplateBusy(true);
-
-  try {
-    const {
-      data: { session },
-      error: sessionError
-    } = await supabase.auth.getSession();
-
-    if (sessionError || !session?.access_token) {
-      throw new Error("Reconnecte-toi à ton compte administrateur.");
-    }
-
-    // 1. Demander une URL de dépôt Backblaze
-    const storageResponse = await fetch("/api/storage", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${session.access_token}`
-      },
-      body: JSON.stringify({
-        action: "upload",
-        fileName: templateFile.name,
-        contentType: "application/pdf",
-        fileSize: templateFile.size
-      })
-    });
-
-    const storageData = await storageResponse.json();
-
-    if (!storageResponse.ok) {
-      throw new Error(storageData.error || "Erreur Backblaze.");
-    }
-
-    // 2. Envoyer directement le PDF à Backblaze
-    const uploadResponse = await fetch(storageData.uploadUrl, {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/pdf"
-      },
-      body: templateFile
-    });
-
-    if (!uploadResponse.ok) {
-      throw new Error("Échec de l'envoi du PDF vers Backblaze.");
-    }
-
-    // 3. Transmettre uniquement la clé de stockage à Vercel
-    const response = await fetch("/api/examens", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${session.access_token}`
-      },
-      body: JSON.stringify({
-        action: "configure",
-        subjectId: templateSubjectId,
-        storageKey: storageData.storageKey,
-        referenceName: templateFile.name
-      })
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || "Impossible d'enregistrer le modèle.");
-    }
-
-    alert(data.message || "Modèle d'examen enregistré.");
-
-    setTemplateSubjectId("");
-    setTemplateFile(null);
-    setModal("");
-
-  } catch (error) {
-    console.error("Configuration du modèle :", error);
-    alert(error.message || "Erreur pendant l'enregistrement.");
-  } finally {
-    setTemplateBusy(false);
-  }
-}
-
-  /* GÉNÉRER PLUSIEURS EXAMENS À PARTIR DU PROGRAMME COMPLET */
+  /* GÉNÉRER LES EXAMENS EN PLUSIEURS ÉTAPES POUR ÉVITER LES DÉLAIS GEMINI */
   async function genererExamens() {
     if (!generatedSubjectId) return alert("Sélectionne une matière.");
     if (!user) {
@@ -1869,29 +1839,79 @@ async function configurerModeleExamen(e) {
       return;
     }
 
+    const requestedCount = Math.min(5, Math.max(1, Number(generatedCount) || 1));
     setGeneratingExams(true);
     setGeneratedExams([]);
+
     try {
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError || !session?.access_token) throw new Error("Reconnecte-toi pour continuer.");
+      const {
+        data: { session },
+        error: sessionError
+      } = await supabase.auth.getSession();
 
-      const response = await fetch("/api/examens", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`
-        },
-        body: JSON.stringify({
-          action: "generate",
-          subjectId: generatedSubjectId,
-          count: Number(generatedCount)
-        })
+      if (sessionError || !session?.access_token) {
+        throw new Error("Reconnecte-toi pour continuer.");
+      }
+
+      const appelerAPI = async payload => {
+        const response = await fetch("/api/examens", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.access_token}`
+          },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(data.error || `Erreur API (${response.status}).`);
+        }
+        return data;
+      };
+
+      // Étape 1 : créer une tâche et récupérer la liste des documents.
+      const job = await appelerAPI({
+        action: "start",
+        subjectId: generatedSubjectId,
+        count: requestedCount
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "La génération a échoué.");
 
-      setGeneratedExams(data.exams || []);
-      alert(data.message || "Les examens ont été générés.");
+      if (!job.jobId) {
+        throw new Error("La tâche de génération n'a pas pu être créée.");
+      }
+
+      const totalDocuments = Number(job.totalDocuments) || 0;
+      if (totalDocuments < 1) {
+        throw new Error("Aucun cours PDF ou PowerPoint n'est disponible dans cette matière.");
+      }
+
+      // Étape 2 : analyser les documents un par un pour limiter les délais.
+      for (let index = 0; index < totalDocuments; index++) {
+        await appelerAPI({
+          action: "process",
+          jobId: job.jobId
+        });
+      }
+
+      // Étape 3 : produire chaque examen séparément.
+      const results = [];
+      for (let index = 0; index < requestedCount; index++) {
+        const result = await appelerAPI({
+          action: "generate_next",
+          jobId: job.jobId
+        });
+
+        if (result.exam) results.push(result.exam);
+        else if (Array.isArray(result.exams)) results.push(...result.exams);
+      }
+
+      if (results.length === 0) {
+        throw new Error("Aucun examen n'a été retourné. Réessaie.");
+      }
+
+      setGeneratedExams(results);
+      alert(`${results.length} examen(s) généré(s) avec succès à partir de ${totalDocuments} document(s).`);
     } catch (error) {
       console.error("Génération des examens :", error);
       alert(error.message || "Erreur pendant la génération des examens.");
