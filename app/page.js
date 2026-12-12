@@ -1807,7 +1807,7 @@ async function ajouterLecon(e) {
     }
   }
 
-  /* GÉNÉRER PLUSIEURS EXAMENS À PARTIR DU PROGRAMME COMPLET */
+  /* GÉNÉRER PLUSIEURS EXAMENS — API COMMUNE WEB / ANDROID */
   async function genererExamens() {
     if (!generatedSubjectId) return alert("Sélectionne une matière.");
     if (!user) {
@@ -1818,27 +1818,68 @@ async function ajouterLecon(e) {
 
     setGeneratingExams(true);
     setGeneratedExams([]);
+
     try {
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError || !session?.access_token) throw new Error("Reconnecte-toi pour continuer.");
+      if (sessionError || !session?.access_token) {
+        throw new Error("Reconnecte-toi pour continuer.");
+      }
 
-      const response = await fetch("/api/examens", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`
-        },
-        body: JSON.stringify({
-          action: "generate",
-          subjectId: generatedSubjectId,
-          count: Number(generatedCount)
-        })
+      const token = session.access_token;
+      const appelerAPI = async (payload) => {
+        const response = await fetch("/api/examens", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify(payload)
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.success === false) {
+          throw new Error(data.error || `Erreur API (${response.status}).`);
+        }
+        return data;
+      };
+
+      // Étape 1 : créer une tâche persistante sur le serveur.
+      const started = await appelerAPI({
+        action: "start",
+        subjectId: generatedSubjectId,
+        count: Number(generatedCount)
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "La génération a échoué.");
+      if (!started.jobId) throw new Error("Le serveur n'a pas retourné l'identifiant de génération.");
 
-      setGeneratedExams(data.exams || []);
-      alert(data.message || "Les examens ont été générés.");
+      const jobId = started.jobId;
+      const totalDocuments = Number(started.totalDocuments) || 0;
+      if (!totalDocuments) throw new Error("Aucun document de cours à analyser.");
+
+      // Étape 2 : analyser les documents un par un pour éviter les délais d'attente.
+      for (let i = 0; i < totalDocuments; i++) {
+        const progress = await appelerAPI({ action: "process", jobId });
+        if (progress.error) throw new Error(progress.error);
+      }
+
+      // Étape 3 : générer chaque examen séparément.
+      const results = [];
+      const requestedCount = Math.max(1, Math.min(5, Number(generatedCount) || 1));
+      for (let i = 0; i < requestedCount; i++) {
+        const generated = await appelerAPI({ action: "generate_next", jobId });
+        if (generated.exam) results.push(generated.exam);
+        else if (Array.isArray(generated.exams)) {
+          results.splice(0, results.length, ...generated.exams);
+        }
+        setGeneratedExams([...results]);
+        if (generated.done) break;
+      }
+
+      // Récupérer l'état final pour garantir l'affichage de tous les examens sauvegardés.
+      const finalStatus = await appelerAPI({ action: "status", jobId });
+      const finalExams = Array.isArray(finalStatus.exams) && finalStatus.exams.length
+        ? finalStatus.exams
+        : results;
+      setGeneratedExams(finalExams);
+      alert(`${finalExams.length} examen(s) généré(s) avec succès.`);
     } catch (error) {
       console.error("Génération des examens :", error);
       alert(error.message || "Erreur pendant la génération des examens.");
