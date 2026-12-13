@@ -791,9 +791,35 @@ function StudyResult({ content, kind }) {
   }
 
   // Affichage habituel des résumés et explications.
-  const lines = String(content || "")
+  const normalizedContent = String(content || "")
     .replace(/\r/g, "")
-    .split("\n");
+    // Convertir les balises de retour à la ligne produites dans les cellules de tableau.
+    .replace(/<br\s*\/?\s*>/gi, "\n")
+    // Nettoyer les délimiteurs mathématiques et convertir les commandes LaTeX courantes.
+    .replace(/\$\$?/g, "")
+    .replace(/\\\(|\\\)|\\\[|\\\]/g, "")
+    .replace(/\\text\s*\{([^{}]*)\}/g, "$1")
+    .replace(/\\mathrm\s*\{([^{}]*)\}/g, "$1")
+    .replace(/\\operatorname\s*\{([^{}]*)\}/g, "$1")
+    .replace(/\\rightarrow|\\to/g, "→")
+    .replace(/\\leftarrow/g, "←")
+    .replace(/\\leftrightarrow/g, "↔")
+    .replace(/\\times/g, "×")
+    .replace(/\\geq/g, "≥")
+    .replace(/\\leq/g, "≤")
+    .replace(/\\neq/g, "≠")
+    .replace(/\\approx/g, "≈")
+    .replace(/\\pm/g, "±")
+    .replace(/\\alpha/g, "α")
+    .replace(/\\beta/g, "β")
+    .replace(/\\gamma/g, "γ")
+    .replace(/\\Delta/g, "Δ")
+    .replace(/\\mu/g, "μ")
+    .replace(/\\%/g, "%")
+    .replace(/\\_/g, "_")
+    .replace(/\\\\/g, "\n")
+    .replace(/[ \t]+\n/g, "\n");
+  const lines = normalizedContent.split("\n");
 
   const blocks = [];
   let paragraph = [];
@@ -4876,10 +4902,6 @@ onChange={e => {
         .empty-state p { font-size: 12px; color: #8391A2; }
 
         .ai-container, .settings-card {
-          box-sizing: border-box;
-          width: 100%;
-          min-width: 0;
-          max-width: 100%;
           background: white;
           border: 1px solid #E9EEF4;
           border-radius: 16px;
@@ -4962,10 +4984,6 @@ onChange={e => {
         .ai-submit { width: 100%; min-height: 46px; }
 
         .ai-result {
-          box-sizing: border-box;
-          width: 100%;
-          min-width: 0;
-          max-width: 100%;
           margin-top: 25px;
           border-top: 1px solid #E9EEF4;
           padding-top: 23px;
@@ -4981,12 +4999,12 @@ onChange={e => {
         .result-header h2 { font-size: 18px; margin: 0; }
 
 
-        .study-result { box-sizing:border-box; display:block; width:100%; min-width:0; max-width:100%; margin-top:15px; padding:22px; border:1px solid #E2E8F0; border-radius:15px; background:#F8FAFC; color:#334155; font-size:14px; line-height:1.8; overflow:hidden; overflow-wrap:break-word; word-break:normal; }
-        .study-result * { box-sizing:border-box; min-width:0; max-width:100%; }
-        .study-result p,.study-result li,.study-result h2,.study-result h3 { min-width:0; overflow-wrap:break-word; word-break:normal; }
-        .study-table-wrap { display:block; width:100%; min-width:0; max-width:100%; margin:12px 0 18px; overflow:hidden; border:1px solid #DCE5F0; border-radius:10px; }
-        .study-table { width:100%; min-width:0; max-width:100%; table-layout:fixed; border-collapse:collapse; font-size:12px; line-height:1.5; }
-        .study-table th,.study-table td { width:auto; padding:9px 8px; border-bottom:1px solid #E2E8F0; border-right:1px solid #E2E8F0; text-align:left; vertical-align:top; overflow-wrap:anywhere; word-break:normal; }
+        .study-result { box-sizing:border-box; width:100%; min-width:0; max-width:100%; margin-top:15px; padding:22px; border:1px solid #E2E8F0; border-radius:15px; background:#F8FAFC; color:#334155; font-size:14px; line-height:1.8; overflow-wrap:anywhere; word-break:normal; }
+        .study-result * { max-width:100%; box-sizing:border-box; }
+        .study-result p,.study-result li,.study-result h2,.study-result h3 { overflow-wrap:anywhere; word-break:normal; }
+        .study-table-wrap { width:100%; max-width:100%; min-width:0; margin:12px 0 18px; overflow:hidden; border:1px solid #DCE5F0; border-radius:10px; }
+        .study-table { width:100%; min-width:0; table-layout:fixed; border-collapse:collapse; font-size:12px; line-height:1.45; }
+        .study-table th,.study-table td { padding:10px 12px; border-bottom:1px solid #E2E8F0; border-right:1px solid #E2E8F0; text-align:left; vertical-align:top; overflow-wrap:anywhere; word-break:normal; }
         .study-table th { background:#EAF1FF; color:#1D4ED8; font-weight:800; }
         .study-table tr:last-child td { border-bottom:0; }
         .study-result-label { display:inline-block; margin-bottom:15px; padding:5px 9px; border-radius:7px; background:#E8F1FF; color:#2563EB; font-size:9px; font-weight:900; letter-spacing:1px; }
@@ -5013,7 +5031,7 @@ onChange={e => {
         .dark-mode .study-table-wrap { border-color:#334155; }
         .dark-mode .study-table th { background:#243D5C; color:#BFDBFE; }
         .dark-mode .study-table td,.dark-mode .study-table th { border-color:#334155; }
-        @media(max-width:600px) { .ai-container { width:100%; min-width:0; max-width:100%; padding:16px; } .ai-result { width:100%; min-width:0; max-width:100%; } .study-result { display:block; width:100%; max-width:100%; min-width:0; padding:16px; font-size:13px; overflow:hidden; } .study-result h2 { font-size:18px; } .study-result h3 { font-size:15px; } .study-table-wrap { width:100%; min-width:0; overflow:hidden; } .study-table { width:100%; min-width:0; table-layout:fixed; font-size:10px; } .study-table th,.study-table td { padding:6px 5px; } }
+        @media(max-width:600px) { .study-result { width:100%; max-width:100%; min-width:0; padding:16px; font-size:13px; } .study-result h2 { font-size:18px; } .study-result h3 { font-size:15px; } .study-table { font-size:11px; } .study-table th,.study-table td { padding:8px; } }
 
         .result-content {
           white-space: pre-wrap;
