@@ -360,19 +360,73 @@ function StudyResult({ content, kind }) {
   const [ratings, setRatings] = useState({});
   const [filter, setFilter] = useState("all");
 
-  const flashcards = useMemo(() => {
-    if (kind !== "flashcards") return [];
+  const flashcardData = useMemo(() => {
+    if (kind !== "flashcards") return { title: "", cards: [] };
 
-    const lines = String(content || "")
-      .replace(/\r/g, "")
-      .split("\n");
+    const rawContent = String(content || "").trim();
+    let parsed = null;
 
+    // L'API renvoie maintenant un JSON : { title, flashcards: [...] }.
+    // On accepte aussi les blocs ```json ... ``` et le JSON entouré de texte.
+    const cleaned = rawContent
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+
+    try {
+      parsed = JSON.parse(cleaned);
+    } catch {
+      const firstObject = cleaned.indexOf("{");
+      const lastObject = cleaned.lastIndexOf("}");
+      const firstArray = cleaned.indexOf("[");
+      const lastArray = cleaned.lastIndexOf("]");
+
+      try {
+        if (firstObject >= 0 && lastObject > firstObject) {
+          parsed = JSON.parse(cleaned.slice(firstObject, lastObject + 1));
+        } else if (firstArray >= 0 && lastArray > firstArray) {
+          parsed = JSON.parse(cleaned.slice(firstArray, lastArray + 1));
+        }
+      } catch {
+        parsed = null;
+      }
+    }
+
+    const sourceCards = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed?.flashcards)
+        ? parsed.flashcards
+        : Array.isArray(parsed?.cards)
+          ? parsed.cards
+          : null;
+
+    if (sourceCards) {
+      const cards = sourceCards
+        .map((card, index) => ({
+          id: card?.id ?? index,
+          question: String(
+            card?.question ?? card?.front ?? card?.recto ?? ""
+          ).trim(),
+          answer: String(
+            card?.answer ?? card?.back ?? card?.verso ?? ""
+          ).trim()
+        }))
+        .filter(card => card.question && card.answer);
+
+      return {
+        title: String(parsed?.title || parsed?.titre || "").trim(),
+        cards
+      };
+    }
+
+    // Compatibilité avec l'ancien format texte « Question : / Réponse : ».
+    const lines = rawContent.replace(/\r/g, "").split("\n");
     const cards = [];
     let current = null;
     let currentField = "";
 
     function saveCard() {
-      if (current?.question && current?.answer) {
+      if (current?.question?.trim() && current?.answer?.trim()) {
         cards.push({
           id: cards.length,
           question: current.question.trim(),
@@ -391,19 +445,16 @@ function StudyResult({ content, kind }) {
       const questionMatch = line.match(
         /^(?:\*\*)?(?:Question|Q)\s*[:：-]\s*(.*?)(?:\*\*)?$/i
       );
-
       const answerMatch = line.match(
         /^(?:\*\*)?(?:Réponse|Reponse|Answer|R)\s*[:：-]\s*(.*?)(?:\*\*)?$/i
       );
 
       if (questionMatch) {
         saveCard();
-
         current = {
           question: questionMatch[1].replace(/\*\*/g, ""),
           answer: ""
         };
-
         currentField = "question";
         return;
       }
@@ -416,16 +467,16 @@ function StudyResult({ content, kind }) {
 
       if (current && currentField) {
         const cleanLine = line.replace(/\*\*/g, "");
-
         current[currentField] +=
           (current[currentField] ? " " : "") + cleanLine;
       }
     });
 
     saveCard();
-
-    return cards;
+    return { title: "", cards };
   }, [content, kind]);
+
+  const flashcards = flashcardData.cards;
 
   const visibleCards = useMemo(() => {
     return flashcards.filter(card => {
@@ -508,7 +559,7 @@ function StudyResult({ content, kind }) {
               fontSize: 19,
               color: "#17365D"
             }}>
-              Révision active
+              {flashcardData.title || "Révision active"}
             </h3>
 
             <p style={{
