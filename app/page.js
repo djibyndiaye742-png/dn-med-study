@@ -1,14 +1,10 @@
 "use client";
 import dynamic from "next/dynamic";
 
-const Anatomie3D = dynamic(
-  () => import("./Anatomie3D"),
-  { ssr: false }
-);
-
 import { useEffect, useMemo, useState } from "react";
 
-import {Activity, Home, BookOpen, Brain, ClipboardList, Sparkles,
+import {
+  Home, BookOpen, Brain, ClipboardList, Sparkles,
   GraduationCap, Layers, FileText, Search, Plus, X,
   Menu, ChevronRight, ArrowLeft, Upload, ExternalLink,
   Trash2, Clock, FolderOpen, FilePlus2, Settings,
@@ -16,8 +12,8 @@ import {Activity, Home, BookOpen, Brain, ClipboardList, Sparkles,
   BookMarked, RefreshCw, Stethoscope, ShieldCheck,
   History, Bookmark, FileCheck, Eye, CheckCircle2
 } from "lucide-react";
+
 import { supabase } from "../lib/supabase";
-import PatientVirtuel from "./PatientVirtuel";
 
 const PdfViewer = dynamic(() => import("./PdfViewer"), {
   ssr: false
@@ -34,8 +30,7 @@ const NAVIGATION = [
   { id: "courses", label: "Mes cours", icon: BookOpen },
   { id: "revision", label: "Réviser", icon: Brain },
   { id: "exams", label: "Examens", icon: ClipboardList },
-  { id: "ai", label: "Assistant IA", icon: Sparkles },
-  { id: "patient", label: "Patient virtuel", icon: Stethoscope }
+  { id: "ai", label: "Assistant IA", icon: Sparkles }
 ];
 
 const TOOLS = [
@@ -66,46 +61,7 @@ const TOOLS = [
 ];
 
 function normalize(value) {
-  return String(value ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim()
-    .toLowerCase();
-}
-
-function getSubjectVisual(name = "") {
-  const value = normalize(name);
-  const rules = [
-    { keys: ["histolog", "embryolog", "embryo"], emoji: "🔬", theme: "histo-embryo", label: "Tissus humains" },
-    { keys: ["semiolog", "sémiolog"], emoji: "🩺", theme: "semiologie", label: "Examen clinique" },
-    { keys: ["soins infirm", "infirmier", "infirmiere", "infirmière"], emoji: "💉", theme: "soins-infirmiers", label: "Soins infirmiers" },
-    { keys: ["biophys"], emoji: "⚛️", theme: "biophysique", label: "Atome et matière" },
-    { keys: ["physique"], emoji: "E=mc²", theme: "physique", label: "Formules physiques" },
-    { keys: ["anglais", "english"], emoji: "🇬🇧", theme: "anglais", label: "English language" },
-    { keys: ["mathem", "mathém"], emoji: "∑", theme: "mathematiques", label: "Formules mathématiques" },
-    { keys: ["biochim", "chimie", "metabol", "métabol"], emoji: "🧬", theme: "biochimie", label: "ADN et molécules" },
-    { keys: ["anatom", "morpholog"], emoji: "🫀", theme: "anatomie", label: "Corps humain" },
-    { keys: ["cardio", "coeur", "cœur"], emoji: "❤️", theme: "cardio", label: "Système cardiovasculaire" },
-    { keys: ["neuro", "neurolog", "psychiatr"], emoji: "🧠", theme: "neuro", label: "Système nerveux" },
-    { keys: ["parasito", "parasit"], emoji: "🦠", theme: "parasito", label: "Parasites" },
-    { keys: ["microbio", "bacterio", "virolog", "infect"], emoji: "🔬", theme: "microbio", label: "Micro-organismes" },
-    { keys: ["hemato", "hémato", "sang", "immuno"], emoji: "🩸", theme: "hemato", label: "Sang et immunité" },
-    { keys: ["pharmaco", "medicament", "médicament", "therapeut", "thérapeut"], emoji: "💊", theme: "pharmaco", label: "Médicaments" },
-    { keys: ["physio", "physiolog"], emoji: "🫀", theme: "physio", label: "Fonctions vitales" },
-    { keys: ["pneumo", "respir", "pulmo"], emoji: "🫁", theme: "respiratoire", label: "Appareil respiratoire" },
-    { keys: ["digest", "gastro", "hepat", "hépat"], emoji: "🫃", theme: "digestif", label: "Appareil digestif" },
-    { keys: ["ophtal", "vision", "oeil", "œil"], emoji: "👁️", theme: "ophtalmo", label: "Vision" },
-    { keys: ["dermato", "peau"], emoji: "🧴", theme: "dermato", label: "Peau" },
-    { keys: ["gyneco", "gynéco", "obstet", "obstét"], emoji: "🩺", theme: "gyneco", label: "Santé de la femme" },
-    { keys: ["pediatr", "pédiatr"], emoji: "👶", theme: "pediatrie", label: "Pédiatrie" },
-    { keys: ["radiolog", "imagerie", "radio"], emoji: "🩻", theme: "imagerie", label: "Imagerie médicale" },
-    { keys: ["chirurg", "urgence", "reanim", "réanim"], emoji: "🩹", theme: "chirurgie", label: "Pratique clinique" },
-    { keys: ["odont", "dentaire", "stomat"], emoji: "🦷", theme: "odontologie", label: "Santé bucco-dentaire" },
-    { keys: ["genet", "génét", "biologie", "molecul", "molécul"], emoji: "🧬", theme: "genetique", label: "Sciences biologiques" },
-    { keys: ["sante publique", "épidem", "epidem", "prevention", "prévention"], emoji: "🌍", theme: "sante-publique", label: "Santé des populations" }
-  ];
-  const match = rules.find(rule => rule.keys.some(key => value.includes(normalize(key))));
-  return match || { emoji: "📚", theme: "general", label: "Discipline médicale" };
+  return String(value ?? "").trim().toLowerCase();
 }
 
 function getCourseUrl(item) {
@@ -118,42 +74,6 @@ function getCourseUrl(item) {
     item?.lien ||
     ""
   );
-}
-
-async function resoudreUrlCours(url) {
-  if (!url) return "";
-
-  // Les anciens liens Supabase ou externes continuent de fonctionner.
-  if (!url.startsWith("b2://")) return url;
-
-  const {
-    data: { session },
-    error: sessionError
-  } = await supabase.auth.getSession();
-
-  if (sessionError || !session?.access_token) {
-    throw new Error("Connecte-toi pour accéder à ce document.");
-  }
-
-  const response = await fetch("/api/storage", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${session.access_token}`
-    },
-    body: JSON.stringify({
-      action: "download",
-      storageKey: url.slice("b2://".length)
-    })
-  });
-
-  const result = await response.json();
-
-  if (!response.ok || !result.downloadUrl) {
-    throw new Error(result.error || "Impossible d'obtenir le lien sécurisé du document.");
-  }
-
-  return result.downloadUrl;
 }
 
 function formatDate(value) {
@@ -353,569 +273,80 @@ function parseQCMResult(content) {
   }
 }
 
-
 function StudyResult({ content, kind }) {
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [flipped, setFlipped] = useState(false);
-  const [ratings, setRatings] = useState({});
-  const [filter, setFilter] = useState("all");
+  const lines = String(content || "").replace(/\r/g, "").split("\n");
 
-  const flashcards = useMemo(() => {
-    if (kind !== "flashcards") return [];
-
-    const lines = String(content || "")
-      .replace(/\r/g, "")
-      .split("\n");
-
-    const cards = [];
-    let current = null;
-    let currentField = "";
-
-    function saveCard() {
-      if (current?.question && current?.answer) {
-        cards.push({
-          id: cards.length,
-          question: current.question.trim(),
-          answer: current.answer.trim()
-        });
+  function inline(text) {
+    const parts = String(text).split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+    return parts.map((part, index) => {
+      if (part.startsWith("**") && part.endsWith("**")) {
+        return <strong key={index}>{part.slice(2, -2)}</strong>;
       }
-    }
-
-    lines.forEach(raw => {
-      let line = raw.trim();
-      if (!line) return;
-
-      line = line.replace(/^[-*•]\s*/, "");
-      line = line.replace(/^\d+[.)]\s*/, "");
-
-      const questionMatch = line.match(
-        /^(?:\*\*)?(?:Question|Q)\s*[:：-]\s*(.*?)(?:\*\*)?$/i
-      );
-
-      const answerMatch = line.match(
-        /^(?:\*\*)?(?:Réponse|Reponse|Answer|R)\s*[:：-]\s*(.*?)(?:\*\*)?$/i
-      );
-
-      if (questionMatch) {
-        saveCard();
-
-        current = {
-          question: questionMatch[1].replace(/\*\*/g, ""),
-          answer: ""
-        };
-
-        currentField = "question";
-        return;
+      if (part.startsWith("`") && part.endsWith("`")) {
+        return <code key={index}>{part.slice(1, -1)}</code>;
       }
-
-      if (answerMatch && current) {
-        current.answer = answerMatch[1].replace(/\*\*/g, "");
-        currentField = "answer";
-        return;
-      }
-
-      if (current && currentField) {
-        const cleanLine = line.replace(/\*\*/g, "");
-
-        current[currentField] +=
-          (current[currentField] ? " " : "") + cleanLine;
-      }
+      return part;
     });
-
-    saveCard();
-
-    return cards;
-  }, [content, kind]);
-
-  const visibleCards = useMemo(() => {
-    return flashcards.filter(card => {
-      if (filter === "all") return true;
-      return ratings[card.id] === filter;
-    });
-  }, [flashcards, ratings, filter]);
-
-  const currentCard = visibleCards[currentIndex];
-
-  function changeFilter(value) {
-    setFilter(value);
-    setCurrentIndex(0);
-    setFlipped(false);
   }
-
-  function nextCard() {
-    setCurrentIndex(index =>
-      Math.min(index + 1, visibleCards.length - 1)
-    );
-    setFlipped(false);
-  }
-
-  function previousCard() {
-    setCurrentIndex(index => Math.max(index - 1, 0));
-    setFlipped(false);
-  }
-
-  function rateCard(value) {
-    if (!currentCard) return;
-
-    setRatings(previous => ({
-      ...previous,
-      [currentCard.id]: value
-    }));
-
-    setFlipped(false);
-
-    if (currentIndex < visibleCards.length - 1) {
-      setCurrentIndex(index => index + 1);
-    }
-  }
-
-  if (kind === "flashcards" && flashcards.length > 0) {
-    const total = visibleCards.length;
-    const progress = total
-      ? Math.round(((currentIndex + 1) / total) * 100)
-      : 0;
-
-    const difficultCount = flashcards.filter(
-      card => ratings[card.id] === "difficult"
-    ).length;
-
-    const reviewCount = flashcards.filter(
-      card => ratings[card.id] === "review"
-    ).length;
-
-    const acquiredCount = flashcards.filter(
-      card => ratings[card.id] === "acquired"
-    ).length;
-
-    return (
-      <article className="study-result study-flashcards">
-
-        <div className="study-result-label">
-          CARTES DE MÉMORISATION
-        </div>
-
-        <div style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 12,
-          margin: "18px 0"
-        }}>
-          <div>
-            <h3 style={{
-              margin: 0,
-              fontSize: 19,
-              color: "#17365D"
-            }}>
-              Révision active
-            </h3>
-
-            <p style={{
-              margin: "5px 0 0",
-              color: "#64748B",
-              fontSize: 12
-            }}>
-              {flashcards.length} cartes à mémoriser
-            </p>
-          </div>
-
-          <div style={{
-            background: "#EFF6FF",
-            color: "#2563EB",
-            padding: "9px 14px",
-            borderRadius: 10,
-            fontWeight: 800,
-            fontSize: 13
-          }}>
-            {acquiredCount}/{flashcards.length} acquises
-          </div>
-        </div>
-
-        <div style={{
-          display: "flex",
-          gap: 7,
-          flexWrap: "wrap",
-          marginBottom: 17
-        }}>
-          {[
-            ["all", "Toutes"],
-            ["review", `À revoir (${reviewCount})`],
-            ["difficult", `Difficiles (${difficultCount})`],
-            ["acquired", `Acquises (${acquiredCount})`]
-          ].map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => changeFilter(value)}
-              style={{
-                border: filter === value
-                  ? "1px solid #2563EB"
-                  : "1px solid #E2E8F0",
-                background: filter === value
-                  ? "#2563EB"
-                  : "#FFFFFF",
-                color: filter === value
-                  ? "#FFFFFF"
-                  : "#475569",
-                borderRadius: 20,
-                padding: "8px 13px",
-                fontSize: 11,
-                fontWeight: 700,
-                cursor: "pointer"
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {total === 0 ? (
-          <div style={{
-            padding: 30,
-            textAlign: "center",
-            background: "#F8FAFC",
-            borderRadius: 14,
-            color: "#64748B"
-          }}>
-            <p style={{ fontWeight: 700 }}>
-              Aucune carte dans cette catégorie.
-            </p>
-
-            <button
-              type="button"
-              onClick={() => changeFilter("all")}
-              style={{
-                border: 0,
-                background: "#2563EB",
-                color: "white",
-                padding: "10px 17px",
-                borderRadius: 9,
-                cursor: "pointer"
-              }}
-            >
-              Voir toutes les cartes
-            </button>
-          </div>
-        ) : (
-          <>
-            <div style={{
-              display: "flex",
-              justifyContent: "space-between",
-              fontSize: 12,
-              color: "#64748B",
-              marginBottom: 8
-            }}>
-              <strong>
-                Carte {currentIndex + 1} sur {total}
-              </strong>
-
-              <span>{progress}%</span>
-            </div>
-
-            <div style={{
-              height: 7,
-              background: "#E2E8F0",
-              borderRadius: 20,
-              overflow: "hidden",
-              marginBottom: 20
-            }}>
-              <div style={{
-                width: `${progress}%`,
-                height: "100%",
-                background: "linear-gradient(90deg,#2563EB,#06B6D4)",
-                borderRadius: 20,
-                transition: "width .25s ease"
-              }} />
-            </div>
-
-            <div
-              onClick={() => setFlipped(value => !value)}
-              style={{
-                minHeight: 245,
-                padding: "28px 22px",
-                borderRadius: 19,
-                border: "1px solid #DCE8F8",
-                background: flipped
-                  ? "linear-gradient(145deg,#EFF6FF,#F8FAFC)"
-                  : "linear-gradient(145deg,#FFFFFF,#F1F7FF)",
-                boxShadow: "0 8px 25px #19365A10",
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "center",
-                alignItems: "center",
-                textAlign: "center",
-                cursor: "pointer",
-                transition: "background .2s ease"
-              }}
-            >
-              <span style={{
-                fontSize: 10,
-                fontWeight: 900,
-                letterSpacing: 1.5,
-                color: flipped ? "#059669" : "#2563EB",
-                marginBottom: 20
-              }}>
-                {flipped ? "RÉPONSE" : "QUESTION"}
-              </span>
-
-              <div style={{
-                fontSize: 17,
-                lineHeight: 1.7,
-                fontWeight: 700,
-                color: "#1E293B",
-                whiteSpace: "pre-wrap"
-              }}>
-                {flipped
-                  ? currentCard.answer
-                  : currentCard.question}
-              </div>
-
-              <span style={{
-                marginTop: 25,
-                color: "#64748B",
-                fontSize: 11
-              }}>
-                Appuie sur la carte pour {flipped ? "revoir la question" : "révéler la réponse"}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setFlipped(value => !value)}
-              style={{
-                width: "100%",
-                marginTop: 13,
-                padding: 13,
-                border: 0,
-                borderRadius: 11,
-                background: "#EFF6FF",
-                color: "#2563EB",
-                fontWeight: 800,
-                cursor: "pointer"
-              }}
-            >
-              {flipped ? "Revoir la question" : "Afficher la réponse"}
-            </button>
-
-            {flipped && (
-              <div style={{ marginTop: 20 }}>
-                <p style={{
-                  textAlign: "center",
-                  fontSize: 12,
-                  fontWeight: 800,
-                  color: "#475569",
-                  marginBottom: 12
-                }}>
-                  Comment maîtrises-tu cette notion ?
-                </p>
-
-                <div style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-                  gap: 8
-                }}>
-                  {[
-                    ["review", "À revoir", "#FFF7ED", "#C2410C"],
-                    ["difficult", "Difficile", "#FEF2F2", "#DC2626"],
-                    ["acquired", "Acquis", "#ECFDF5", "#059669"]
-                  ].map(([value, label, background, color]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => rateCard(value)}
-                      style={{
-                        padding: "12px 5px",
-                        border: `1px solid ${color}30`,
-                        borderRadius: 10,
-                        background,
-                        color,
-                        fontSize: 11,
-                        fontWeight: 800,
-                        cursor: "pointer"
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div style={{
-              display: "flex",
-              justifyContent: "space-between",
-              gap: 12,
-              marginTop: 22
-            }}>
-              <button
-                type="button"
-                onClick={previousCard}
-                disabled={currentIndex === 0}
-                style={{
-                  padding: "11px 17px",
-                  border: "1px solid #E2E8F0",
-                  borderRadius: 10,
-                  background: "#FFFFFF",
-                  color: "#475569",
-                  fontWeight: 700,
-                  cursor: currentIndex === 0 ? "not-allowed" : "pointer",
-                  opacity: currentIndex === 0 ? 0.4 : 1
-                }}
-              >
-                ← Précédente
-              </button>
-
-              <button
-                type="button"
-                onClick={nextCard}
-                disabled={currentIndex === total - 1}
-                style={{
-                  padding: "11px 17px",
-                  border: 0,
-                  borderRadius: 10,
-                  background: "#2563EB",
-                  color: "#FFFFFF",
-                  fontWeight: 700,
-                  cursor: currentIndex === total - 1 ? "not-allowed" : "pointer",
-                  opacity: currentIndex === total - 1 ? 0.4 : 1
-                }}
-              >
-                Suivante →
-              </button>
-            </div>
-          </>
-        )}
-      </article>
-    );
-  }
-
-  // Affichage habituel des résumés et explications.
-  const lines = String(content || "")
-    .replace(/\r/g, "")
-    .split("\n");
 
   const blocks = [];
   let paragraph = [];
   let list = [];
-  let listType = "";
+  let listType = "ul";
 
   const flushParagraph = () => {
     if (paragraph.length) {
-      blocks.push({
-        type: "p",
-        text: paragraph.join(" ")
-      });
+      blocks.push(<p className="study-paragraph" key={`p-${blocks.length}`}>{inline(paragraph.join(" "))}</p>);
       paragraph = [];
     }
   };
-
   const flushList = () => {
-    if (list.length) {
-      blocks.push({
-        type: listType,
-        items: list
-      });
-
-      list = [];
-      listType = "";
-    }
+    if (!list.length) return;
+    const Tag = listType;
+    blocks.push(<Tag className="study-list" key={`list-${blocks.length}`}>{list.map((item, i) => <li key={i}>{inline(item)}</li>)}</Tag>);
+    list = [];
   };
 
-  const inline = value =>
-    value.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, i) =>
-      part.startsWith("**") && part.endsWith("**")
-        ? <strong key={i}>{part.slice(2, -2)}</strong>
-        : part.startsWith("`") && part.endsWith("`")
-          ? <code key={i}>{part.slice(1, -1)}</code>
-          : part
-    );
-
-  lines.forEach(raw => {
+  lines.forEach((raw, index) => {
     const line = raw.trim();
+    if (!line) { flushParagraph(); flushList(); return; }
 
-    if (!line) {
-      flushParagraph();
-      flushList();
-      return;
-    }
-
-    const heading =
-      line.match(/^(#{1,3})\s+(.+)$/) ||
-      line.match(/^\*\*(.+)\*\*:?$/);
-
+    const heading = line.match(/^(#{1,3})\s+(.+)$/) || line.match(/^\*\*(.+)\*\*:?$/);
     if (heading) {
-      flushParagraph();
-      flushList();
-
-      blocks.push({
-        type: "h",
-        level: heading[2] ? heading[1].length : 2,
-        text: heading[2] || heading[1]
-      });
-
+      flushParagraph(); flushList();
+      const title = heading[2] || heading[1];
+      const level = heading[2] ? heading[1].length : 2;
+      const Tag = level === 1 ? "h2" : level === 2 ? "h3" : "h4";
+      blocks.push(<Tag className="study-heading" key={`h-${index}`}>{inline(title.replace(/\*\*/g, ""))}</Tag>);
       return;
     }
 
+    const bullet = line.match(/^(?:[-*•])\s+(.+)$/);
     const numbered = line.match(/^\d+[.)]\s+(.+)$/);
-    const bullet = line.match(/^[-*•]\s+(.+)$/);
-
-    if (numbered || bullet) {
+    if (bullet || numbered) {
       flushParagraph();
-
-      const type = numbered ? "ol" : "ul";
-
-      if (list.length && listType !== type) {
-        flushList();
-      }
-
-      listType = type;
-      list.push(numbered ? numbered[1] : bullet[1]);
+      const nextType = numbered ? "ol" : "ul";
+      if (list.length && listType !== nextType) flushList();
+      listType = nextType;
+      list.push((bullet || numbered)[1]);
       return;
     }
 
     flushList();
     paragraph.push(line);
   });
-
   flushParagraph();
   flushList();
 
-  const label =
-    kind === "resume"
-      ? "FICHE DE RÉVISION"
-      : kind === "flashcards"
-        ? "CARTES DE MÉMORISATION"
-        : "EXPLICATION PÉDAGOGIQUE";
-
   return (
-    <article className={`study-result study-${kind || "default"}`}>
-      <div className="study-result-label">{label}</div>
-
-      {blocks.map((block, i) =>
-        block.type === "h" ? (
-          block.level === 1
-            ? <h2 key={i}>{inline(block.text)}</h2>
-            : <h3 key={i}>{inline(block.text)}</h3>
-        ) : block.type === "p" ? (
-          <p key={i}>{inline(block.text)}</p>
-        ) : block.type === "ol" ? (
-          <ol key={i}>
-            {block.items.map((item, j) => (
-              <li key={j}>{inline(item)}</li>
-            ))}
-          </ol>
-        ) : (
-          <ul key={i}>
-            {block.items.map((item, j) => (
-              <li key={j}>{inline(item)}</li>
-            ))}
-          </ul>
-        )
-      )}
+    <article className={`study-document ${kind === "flashcards" ? "study-flashcards" : ""}`}>
+      <div className="study-document-label">
+        {kind === "resume" ? "FICHE DE RÉVISION" : kind === "flashcards" ? "CARTES DE MÉMORISATION" : "EXPLICATION PÉDAGOGIQUE"}
+      </div>
+      {blocks.length ? blocks : <p>{String(content || "")}</p>}
     </article>
   );
-    }
+}
 
 function QCMResult({ content }) {
   const quiz = useMemo(() => parseQCMResult(content), [content]);
@@ -1091,7 +522,6 @@ export default function HomePage() {
 
   const [search, setSearch] = useState("");
   const [filterUniversity, setFilterUniversity] = useState("");
-  const [filterFiliere, setFilterFiliere] = useState("");
   const [filterLevel, setFilterLevel] = useState("");
   const [filterSemester, setFilterSemester] = useState("");
   const [selectedSubject, setSelectedSubject] = useState(null);
@@ -1135,20 +565,15 @@ const [selectedSemester, setSelectedSemester] = useState(null);
     correctionUrl: ""
   });
 
-  const [templateSubjectId, setTemplateSubjectId] = useState("");
-  const [templateFile, setTemplateFile] = useState(null);
-  const [templateBusy, setTemplateBusy] = useState(false);
-  const [generatedSubjectId, setGeneratedSubjectId] = useState("");
-  const [generatedCount, setGeneratedCount] = useState("3");
-  const [generatedExams, setGeneratedExams] = useState([]);
-  const [generatingExams, setGeneratingExams] = useState(false);
-
   const [aiFile, setAiFile] = useState(null);
   const [aiResult, setAiResult] = useState("");
   const [aiResultAction, setAiResultAction] = useState("");
   const [aiSources, setAiSources] = useState([]);
   const [aiQuestion, setAiQuestion] = useState("");
   const [aiAction, setAiAction] = useState("resume");
+  const [professeurMode, setProfesseurMode] = useState("tableau");
+  const [professeurIndex, setProfesseurIndex] = useState(0);
+  const [professeurLecture, setProfesseurLecture] = useState(false);
 
   const isAdmin =
     normalize(user?.email) === ADMIN_EMAIL.toLowerCase();
@@ -1340,113 +765,39 @@ const [selectedSemester, setSelectedSemester] = useState(null);
     ].filter(Boolean))].sort();
   }, [courses, subjects]);
 
-  const filieres = useMemo(() => {
-    return [...new Set([
-      ...courses.map(c => c.filiere || c.track),
-      ...subjects.map(s => s.filiere)
-    ].filter(Boolean))].sort();
-  }, [courses, subjects]);
-
-  const courseSemesters = useMemo(() => {
-    return [...new Set([
-      ...courses.map(c => c.semestre),
-      ...subjects.map(s => s.semestre)
-    ].filter(Boolean))].sort((a, b) => {
-      const na = Number(normalize(a).match(/\d+/)?.[0] || 0);
-      const nb = Number(normalize(b).match(/\d+/)?.[0] || 0);
-      return na && nb ? na - nb : String(a).localeCompare(String(b), "fr");
-    });
-  }, [courses, subjects]);
-
   const filteredCourses = useMemo(() => {
-    const text = normalize(search);
-
     return courses.filter(course => {
-      const subject = subjects.find(item =>
-        item.id === (course.matiere_id || course.matiereId)
-      );
+      const text = normalize(search);
 
-      const courseTitle = normalize(course.titre || course.title);
-      const courseSubject = normalize(
-        course.matiere || course.subject || subject?.nom
-      );
-      const searchableText = normalize([
-        course.titre, course.title, course.matiere, course.subject,
-        course.universite, course.university, course.filiere, course.track,
-        course.niveau, course.level, course.semestre,
-        subject?.nom, subject?.universite, subject?.filiere,
-        subject?.niveau, subject?.semestre
-      ].filter(Boolean).join(" "));
+      const matchesSearch =
+        !text ||
+        normalize(course.titre || course.title).includes(text) ||
+        normalize(course.matiere || course.subject).includes(text);
 
-      const matchesSearch = !text ||
-        searchableText.includes(text) ||
-        courseTitle.includes(text) ||
-        courseSubject.includes(text);
+      const matchesUniversity =
+        !filterUniversity ||
+        (course.universite || course.university) === filterUniversity;
 
-      const university = course.universite || course.university || subject?.universite;
-      const level = course.niveau || course.level || subject?.niveau;
-      const semester = course.semestre || subject?.semestre;
+      const matchesLevel =
+        !filterLevel ||
+        (course.niveau || course.level) === filterLevel;
 
-      const matchesUniversity = !filterUniversity ||
-        normalize(university) === normalize(filterUniversity);
-      const filiere = course.filiere || course.track || subject?.filiere;
-      const matchesFiliere = !filterFiliere ||
-        normalize(filiere) === normalize(filterFiliere);
-      const matchesLevel = !filterLevel ||
-        normalize(level) === normalize(filterLevel);
-      const matchesSemester = !filterSemester ||
-        normalize(semester) === normalize(filterSemester) ||
-        (normalize(filterSemester).includes("premier") && /\b(1|premier)\b/.test(normalize(semester))) ||
-        (normalize(filterSemester).includes("deuxieme") && /\b(2|deuxieme)\b/.test(normalize(semester)));
+      const matchesSemester =
+        !filterSemester ||
+        course.semestre === filterSemester;
 
-      return matchesSearch && matchesUniversity && matchesFiliere && matchesLevel && matchesSemester;
+      return matchesSearch &&
+        matchesUniversity &&
+        matchesLevel &&
+        matchesSemester;
     });
   }, [
     courses,
-    subjects,
     search,
     filterUniversity,
-    filterFiliere,
     filterLevel,
     filterSemester
   ]);
-
-  const hasActiveCourseSearch = Boolean(
-    search.trim() || filterUniversity || filterFiliere || filterLevel || filterSemester
-  );
-
-  const searchMatchedSubjects = useMemo(() => {
-    const text = normalize(search);
-
-    return subjects.filter(subject => {
-      const relatedCourses = courses.filter(course =>
-        course.matiere_id === subject.id || course.matiereId === subject.id
-      );
-      const subjectMatchesText = !text || normalize([
-        subject.nom, subject.universite, subject.filiere,
-        subject.niveau, subject.semestre
-      ].filter(Boolean).join(" ")).includes(text);
-      const courseMatchesText = !text || relatedCourses.some(course =>
-        normalize([
-          course.titre, course.title, course.matiere, course.subject
-        ].filter(Boolean).join(" ")).includes(text)
-      );
-      const matchesUniversity = !filterUniversity ||
-        normalize(subject.universite) === normalize(filterUniversity);
-      const matchesFiliere = !filterFiliere ||
-        normalize(subject.filiere) === normalize(filterFiliere);
-      const matchesLevel = !filterLevel ||
-        normalize(subject.niveau) === normalize(filterLevel);
-      const matchesSemester = !filterSemester ||
-        normalize(subject.semestre) === normalize(filterSemester) ||
-        (normalize(filterSemester).includes("premier") && /\b(1|premier)\b/.test(normalize(subject.semestre))) ||
-        (normalize(filterSemester).includes("deuxieme") && /\b(2|deuxieme)\b/.test(normalize(subject.semestre)));
-
-      return (subjectMatchesText || courseMatchesText) &&
-        matchesUniversity && matchesFiliere && matchesLevel && matchesSemester &&
-        relatedCourses.length > 0;
-    });
-  }, [subjects, courses, search, filterUniversity, filterFiliere, filterLevel, filterSemester]);
 
   const filteredExams = useMemo(() => {
     return exams.filter(exam => {
@@ -1542,7 +893,7 @@ setSearch("");
     }
   }
 
-  /* ENVOI PDF ET POWERPOINT VERS BACKBLAZE B2 */
+  /* ENVOI PDF ET POWERPOINT VERS SUPABASE STORAGE */
 
 async function envoyerPDF(file) {
   if (!file || !user?.id) {
@@ -1567,65 +918,35 @@ async function envoyerPDF(file) {
   setUploadProgress(0);
 
   try {
-    const {
-      data: { session },
-      error: sessionError
-    } = await supabase.auth.getSession();
+    const safeName = file.name.replace(
+      /[^a-zA-Z0-9._-]/g,
+      "_"
+    );
 
-    if (sessionError || !session?.access_token) {
-      throw new Error("Reconnecte-toi à ton compte administrateur.");
-    }
+    const filePath =
+      `${user.id}/${Date.now()}_${safeName}`;
 
-    let response;
-
-    try {
-      response = await fetch("https://dn-med-study.vercel.app/api/storage", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`
-        },
-        body: JSON.stringify({
-          action: "upload",
-          fileName: file.name,
-          contentType,
-          fileSize: file.size
-        })
+    const { error: uploadError } = await supabase.storage
+      .from(STORAGE_BUCKET)
+      .upload(filePath, file, {
+        contentType: contentType,
+        cacheControl: "3600",
+        upsert: false
       });
-    } catch (error) {
-      throw new Error("ÉCHEC API VERCEL : " + error.message);
-    }
 
-    const result = await response.json();
-
-    if (!response.ok || !result.uploadUrl || !result.storageKey) {
-      throw new Error("ERREUR API VERCEL : " + (result.error || response.status));
-    }
-
-    setUploadProgress(25);
-
-    let uploadResponse;
-
-    try {
-      uploadResponse = await fetch(result.uploadUrl, {
-        method: "PUT",
-        headers: {
-          "Content-Type": contentType
-        },
-        body: file
-      });
-    } catch (error) {
-      throw new Error("ÉCHEC BACKBLAZE CORS/CONNEXION : " + error.message);
-    }
-
-    if (!uploadResponse.ok) {
-      const details = await uploadResponse.text();
-      throw new Error("ERREUR BACKBLAZE " + uploadResponse.status + " : " + details);
-    }
+    if (uploadError) throw uploadError;
 
     setUploadProgress(100);
 
-    return `b2://${result.storageKey}`;
+    const { data } = supabase.storage
+      .from(STORAGE_BUCKET)
+      .getPublicUrl(filePath);
+
+    if (!data?.publicUrl) {
+      throw new Error("Impossible de récupérer le lien du fichier.");
+    }
+
+    return data.publicUrl;
 
   } finally {
     setUploading(false);
@@ -1765,129 +1086,6 @@ async function ajouterLecon(e) {
   }
   }
 
-  /* CONFIGURER LE MODÈLE PERMANENT D'EXAMEN */
-  async function configurerModeleExamen(e) {
-    e.preventDefault();
-    if (!isAdmin) return;
-    if (!templateSubjectId || !templateFile) {
-      return alert("Sélectionne une matière et ajoute son ancien sujet PDF.");
-    }
-    if (templateFile.type !== "application/pdf") {
-      return alert("Le sujet de référence doit être au format PDF.");
-    }
-
-    setTemplateBusy(true);
-    try {
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError || !session?.access_token) throw new Error("Reconnecte-toi à ton compte administrateur.");
-
-      const formData = new FormData();
-      formData.append("action", "configure");
-      formData.append("subjectId", templateSubjectId);
-      formData.append("reference", templateFile);
-
-      const response = await fetch("/api/examens", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${session.access_token}` },
-        body: formData
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Impossible d'enregistrer le modèle.");
-
-      const subject = subjects.find(item => item.id === templateSubjectId);
-      alert(data.message || `Modèle enregistré pour ${subject?.nom || "la matière"}.`);
-      setTemplateSubjectId("");
-      setTemplateFile(null);
-      setModal("");
-    } catch (error) {
-      console.error("Configuration du modèle :", error);
-      alert(error.message || "Erreur pendant l'enregistrement du modèle.");
-    } finally {
-      setTemplateBusy(false);
-    }
-  }
-
-  /* GÉNÉRER PLUSIEURS EXAMENS — API COMMUNE WEB / ANDROID */
-  async function genererExamens() {
-    if (!generatedSubjectId) return alert("Sélectionne une matière.");
-    if (!user) {
-      alert("Connecte-toi pour générer des examens.");
-      window.location.href = "/connexion";
-      return;
-    }
-
-    setGeneratingExams(true);
-    setGeneratedExams([]);
-
-    try {
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError || !session?.access_token) {
-        throw new Error("Reconnecte-toi pour continuer.");
-      }
-
-      const token = session.access_token;
-      const appelerAPI = async (payload) => {
-        const response = await fetch("/api/examens", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify(payload)
-        });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok || data.success === false) {
-          throw new Error(data.error || `Erreur API (${response.status}).`);
-        }
-        return data;
-      };
-
-      // Étape 1 : créer une tâche persistante sur le serveur.
-      const started = await appelerAPI({
-        action: "start",
-        subjectId: generatedSubjectId,
-        count: Number(generatedCount)
-      });
-      if (!started.jobId) throw new Error("Le serveur n'a pas retourné l'identifiant de génération.");
-
-      const jobId = started.jobId;
-      const totalDocuments = Number(started.totalDocuments) || 0;
-      if (!totalDocuments) throw new Error("Aucun document de cours à analyser.");
-
-      // Étape 2 : analyser les documents un par un pour éviter les délais d'attente.
-      for (let i = 0; i < totalDocuments; i++) {
-        const progress = await appelerAPI({ action: "process", jobId });
-        if (progress.error) throw new Error(progress.error);
-      }
-
-      // Étape 3 : générer chaque examen séparément.
-      const results = [];
-      const requestedCount = Math.max(1, Math.min(5, Number(generatedCount) || 1));
-      for (let i = 0; i < requestedCount; i++) {
-        const generated = await appelerAPI({ action: "generate_next", jobId });
-        if (generated.exam) results.push(generated.exam);
-        else if (Array.isArray(generated.exams)) {
-          results.splice(0, results.length, ...generated.exams);
-        }
-        setGeneratedExams([...results]);
-        if (generated.done) break;
-      }
-
-      // Récupérer l'état final pour garantir l'affichage de tous les examens sauvegardés.
-      const finalStatus = await appelerAPI({ action: "status", jobId });
-      const finalExams = Array.isArray(finalStatus.exams) && finalStatus.exams.length
-        ? finalStatus.exams
-        : results;
-      setGeneratedExams(finalExams);
-      alert(`${finalExams.length} examen(s) généré(s) avec succès.`);
-    } catch (error) {
-      console.error("Génération des examens :", error);
-      alert(error.message || "Erreur pendant la génération des examens.");
-    } finally {
-      setGeneratingExams(false);
-    }
-  }
-
   /* AJOUTER UN EXAMEN */
 
   async function ajouterExamen(e) {
@@ -2003,7 +1201,7 @@ async function ajouterLecon(e) {
 
   /* OUVRIR UN COURS */
 
-async function ouvrirCours(course) {
+function ouvrirCours(course) {
 
   if (!user) {
     alert("Connecte-toi ou crée un compte pour ouvrir ce cours.");
@@ -2017,12 +1215,7 @@ async function ouvrirCours(course) {
     return alert("Aucun document disponible.");
   }
 
-  try {
-    const urlSecurisee = await resoudreUrlCours(url);
-    setPdfOuvert(urlSecurisee);
-  } catch (error) {
-    alert(error.message || "Impossible d'ouvrir ce document.");
-  }
+  setPdfOuvert(url);
 }
   
   /* TÉLÉCHARGER UN COURS */
@@ -2030,44 +1223,48 @@ async function ouvrirCours(course) {
 
 async function telechargerCours(course) {
 
-  if (!user) {
-    alert("Connecte-toi ou crée un compte pour télécharger ce cours.");
-    window.location.href = "/connexion";
-    return;
-  }
 
-  const url = getCourseUrl(course);
+if (!user) {
+alert("Connecte-toi ou crée un compte pour télécharger ce cours.");
+window.location.href = "/connexion";
+return;
+}
 
-  if (!url) {
-    return alert("Aucun document disponible.");
-  }
 
-  try {
-    const urlSecurisee = await resoudreUrlCours(url);
-    const response = await fetch(urlSecurisee);
+const url = getCourseUrl(course);
 
-    if (!response.ok) {
-      throw new Error("Téléchargement impossible.");
-    }
 
-    const blob = await response.blob();
-    const lien = document.createElement("a");
-    const urlTemporaire = URL.createObjectURL(blob);
+if (!url) {
+return alert("Aucun document disponible.");
+}
 
-    lien.href = urlTemporaire;
-    const extension = url.split(/[?#]/)[0].split(".").pop();
-    lien.download = `${course.titre || "cours"}.${extension || "pdf"}`;
 
-    document.body.appendChild(lien);
-    lien.click();
-    lien.remove();
+try {
+const response = await fetch(url);
 
-    setTimeout(() => URL.revokeObjectURL(urlTemporaire), 1000);
 
-  } catch (error) {
-    console.error("Erreur téléchargement :", error);
-    alert(error.message || "Impossible de télécharger ce document. Réessaie.");
-  }
+if (!response.ok) {
+  throw new Error("Téléchargement impossible.");
+}
+
+const blob = await response.blob();
+const lien = document.createElement("a");
+const urlTemporaire = URL.createObjectURL(blob);
+
+lien.href = urlTemporaire;
+lien.download = `${course.titre || "cours"}.pdf`;
+
+document.body.appendChild(lien);
+lien.click();
+lien.remove();
+
+URL.revokeObjectURL(urlTemporaire);
+
+
+
+} catch (error) {
+alert("Impossible de télécharger ce document. Réessaie.");
+}
 }
 
 
@@ -2083,7 +1280,7 @@ async function telechargerCours(course) {
     }
 
     if (!aiFile) {
-      return alert("Sélectionne un document.");
+      return alert("Sélectionne un fichier.");
     }
 
     setBusy(true);
@@ -2091,82 +1288,35 @@ async function telechargerCours(course) {
     setAiSources([]);
 
     try {
+      const formData = new FormData();
+
+      formData.append("fichier", aiFile);
+      formData.append("action", aiAction);
+
+      if (aiQuestion.trim()) {
+        formData.append("question", aiQuestion.trim());
+      }
+
       const {
-        data: { session },
-        error: sessionError
-      } = await supabase.auth.getSession();
+  data: { session },
+  error: sessionError
+} = await supabase.auth.getSession();
 
-      if (sessionError || !session?.access_token) {
-        alert("Connecte-toi pour utiliser l'Assistant IA.");
-        window.location.href = "/connexion";
-        return;
-      }
+if (sessionError || !session?.access_token) {
+  alert("Connecte-toi pour utiliser l'Assistant IA.");
+  window.location.href = "/connexion";
+  return;
+}
 
-      // Le document part directement du navigateur vers Backblaze.
-      // Vercel ne reçoit que le nom, l'action et la clé de stockage.
-      const extension = aiFile.name.split(".").pop()?.toLowerCase();
-      const mimeTypes = {
-        pdf: "application/pdf",
-        pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        txt: "text/plain"
-      };
-      const contentType = mimeTypes[extension];
-      if (!contentType) {
-        throw new Error("Format non pris en charge. Utilise PDF, PPTX, DOCX ou TXT.");
-      }
-      if (aiFile.size > 50 * 1024 * 1024) {
-        throw new Error("Le document dépasse la limite de 50 Mo.");
-      }
+const response = await fetch("/api/ia", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${session.access_token}`
+  },
+  body: formData
+});
 
-      const uploadResponse = await fetch("/api/storage", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`
-        },
-        body: JSON.stringify({
-          action: "ai-upload",
-          fileName: aiFile.name,
-          contentType,
-          fileSize: aiFile.size
-        })
-      });
-      const uploadData = await uploadResponse.json().catch(() => ({}));
-      if (!uploadResponse.ok || !uploadData.uploadUrl || !uploadData.storageKey) {
-        throw new Error(uploadData.error || "Impossible de préparer l'envoi du document.");
-      }
-
-      const directUpload = await fetch(uploadData.uploadUrl, {
-        method: "PUT",
-        headers: { "Content-Type": contentType },
-        body: aiFile
-      });
-      if (!directUpload.ok) {
-        throw new Error(`Échec de l'envoi vers Backblaze (${directUpload.status}).`);
-      }
-
-      const response = await fetch("/api/ia", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`
-        },
-        body: JSON.stringify({
-          storageKey: uploadData.storageKey,
-          fileName: aiFile.name,
-          action: aiAction,
-          question: aiQuestion.trim()
-        })
-      });
-
-      const rawResponse = await response.text();
-      let data;
-      try {
-        data = rawResponse ? JSON.parse(rawResponse) : {};
-      } catch {
-        throw new Error(rawResponse.slice(0, 300) || "Réponse invalide du serveur IA.");
-      }
+      const data = await response.json();
 
       if (!response.ok) {
         throw new Error(
@@ -2184,6 +1334,8 @@ async function telechargerCours(course) {
 
       setAiResult(result);
       setAiResultAction(aiAction);
+      if (aiAction === "professeur") setProfesseurIndex(0);
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
       setAiSources(Array.isArray(data.sources) ? data.sources : []);
 
       if (user?.id) {
@@ -2214,6 +1366,45 @@ async function telechargerCours(course) {
     }
   }
 
+
+  /* PROFESSEUR IA : lecture progressive du cours */
+  function obtenirCoursProfesseur() {
+    try {
+      const nettoye = String(aiResult || "")
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/, "")
+        .trim();
+      return JSON.parse(nettoye);
+    } catch (error) {
+      console.error("Format du cours professeur invalide :", error);
+      return null;
+    }
+  }
+
+  function parlerSequence(index = professeurIndex) {
+    const cours = obtenirCoursProfesseur();
+    const sequence = cours?.sequences?.[index];
+    if (!sequence || !("speechSynthesis" in window)) {
+      alert("La lecture vocale n'est pas disponible sur ce navigateur.");
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const texte = `${sequence.titre}. ${sequence.narration || ""}`;
+    const utterance = new SpeechSynthesisUtterance(texte);
+    utterance.lang = "fr-FR";
+    utterance.rate = 0.92;
+    utterance.pitch = 0.95;
+    utterance.onstart = () => setProfesseurLecture(true);
+    utterance.onend = () => setProfesseurLecture(false);
+    utterance.onerror = () => setProfesseurLecture(false);
+    window.speechSynthesis.speak(utterance);
+  }
+
+  function arreterProfesseur() {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    setProfesseurLecture(false);
+  }
+
   /* HISTORIQUE ET COPIE */
 
   function ouvrirResultat(item) {
@@ -2235,6 +1426,7 @@ async function telechargerCours(course) {
   /* DÉCONNEXION */
 
   async function deconnexion() {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     const { error } = await supabase.auth.signOut();
 
     if (error) {
@@ -2267,9 +1459,13 @@ async function telechargerCours(course) {
     question: "Réponse à une question"
   };
 
-  // La navigation par année et semestre doit partir de toutes les matières.
-  // Les filtres de recherche sont déjà appliqués dans searchMatchedSubjects.
-  const availableSubjects = subjects;
+  const availableSubjects = subjects.filter(subject => {
+    return (
+      (!filterUniversity || subject.universite === filterUniversity) &&
+      (!filterLevel || subject.niveau === filterLevel) &&
+      (!filterSemester || subject.semestre === filterSemester)
+    );
+  });
 
   const visibleCourses = selectedSubject
   ? filteredCourses.filter(course =>
@@ -2286,20 +1482,17 @@ async function telechargerCours(course) {
     revision: "Révisions",
     exams: "Examens",
     ai: "Assistant IA",
-    patient: "Patient virtuel",
-    anatomie: "Anatomie 3D",
     admin: "Administration",
     settings: "Paramètres"
   };
 
   const navItems = [
-  ...NAVIGATION,
-  { id: "anatomie", label: "Anatomie 3D", icon: Activity },
-  ...(isAdmin
-    ? [{ id: "admin", label: "Administration", icon: ShieldCheck }]
-    : []),
-  { id: "settings", label: "Paramètres", icon: Settings }
-];
+    ...NAVIGATION,
+    ...(isAdmin
+      ? [{ id: "admin", label: "Administration", icon: ShieldCheck }]
+      : []),
+    { id: "settings", label: "Paramètres", icon: Settings }
+  ];
 
   /* =====================================================
      AFFICHAGE
@@ -2597,13 +1790,6 @@ async function telechargerCours(course) {
                 </section>
               </>
             )}
-{active === "patient" && (
-  <PatientVirtuel />
-)}
-
-{active === "anatomie" && (
-  <Anatomie3D />
-)}
 
             {/* =========================================
                 MES COURS
@@ -2655,16 +1841,6 @@ async function telechargerCours(course) {
         </select>
 
         <select
-          value={filterFiliere}
-          onChange={e => setFilterFiliere(e.target.value)}
-        >
-          <option value="">Toutes les filières</option>
-          {filieres.map(value => (
-            <option key={value} value={value}>{value}</option>
-          ))}
-        </select>
-
-        <select
           value={filterLevel}
           onChange={e => setFilterLevel(e.target.value)}
         >
@@ -2681,7 +1857,7 @@ async function telechargerCours(course) {
           onChange={e => setFilterSemester(e.target.value)}
         >
           <option value="">Tous les semestres</option>
-          {courseSemesters.map(value => (
+          {semesters.map(value => (
             <option key={value} value={value}>
               {value}
             </option>
@@ -2695,61 +1871,7 @@ async function telechargerCours(course) {
     {!selectedSubject && (
       <section className="content-section">
 
-        {hasActiveCourseSearch ? (
-          <>
-            <div className="section-heading">
-              <div>
-                <h2>Résultats de recherche</h2>
-                <p>{searchMatchedSubjects.length} matière(s) trouvée(s) · {filteredCourses.length} cours correspondant(s)</p>
-              </div>
-              <button
-                className="secondary-button"
-                onClick={() => {
-                  setSearch("");
-                  setFilterUniversity("");
-                  setFilterFiliere("");
-                  setFilterLevel("");
-                  setFilterSemester("");
-                  setSelectedSubject(null);
-                  setSelectedYear(null);
-                  setSelectedSemester(null);
-                }}
-              >
-                Effacer la recherche
-              </button>
-            </div>
-
-            {searchMatchedSubjects.length === 0 ? (
-              <EmptyState
-                icon={Search}
-                title="Aucun cours trouvé"
-                description="Essaie un autre titre, une autre matière ou modifie les filtres."
-              />
-            ) : (
-              <div className="subjects-grid">
-                {searchMatchedSubjects.map(subject => {
-                  const count = filteredCourses.filter(course =>
-                    course.matiere_id === subject.id || course.matiereId === subject.id
-                  ).length;
-
-                  return (
-                    <button
-                      className="subject-card"
-                      key={subject.id}
-                      onClick={() => setSelectedSubject(subject)}
-                    >
-                      <IconTile icon={BookMarked} color="#2563EB" background="#EAF1FF" />
-                      <h3>{subject.nom}</h3>
-                      <p>{subject.universite} · {subject.niveau}</p>
-                      <span>{subject.semestre}</span>
-                      <small>{count} cours correspondant(s)</small>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </>
-        ) : !selectedYear ? (
+        {!selectedYear ? (
           <>
             <div className="section-heading">
               <div>
@@ -2768,18 +1890,21 @@ async function telechargerCours(course) {
                 "Sixième année"
               ].map((year, index) => (
                 <button
-                  className={`subject-card year-card year-card-${index + 1}`}
+                  className="subject-card"
                   key={year}
                   onClick={() => {
                     setSelectedYear(index + 1);
                     setSelectedSemester(null);
                   }}
                 >
-                  <span className="year-watermark">0{index + 1}</span>
-                  <span className="year-symbol"><GraduationCap size={31} strokeWidth={1.8} /></span>
-                  <span className="year-kicker">PARCOURS MÉDICAL</span>
+                  <IconTile
+                    icon={BookMarked}
+                    color="#2563EB"
+                    background="#EAF1FF"
+                  />
+
                   <h3>{year}</h3>
-                  <span className="year-meta">2 semestres <span>→</span></span>
+                  <p>2 semestres</p>
                 </button>
               ))}
             </div>
@@ -2808,16 +1933,20 @@ async function telechargerCours(course) {
 
                 return (
                   <button
-                    className={`subject-card semester-card semester-card-${number}`}
+                    className="subject-card"
                     key={semesterNumber}
-                    onClick={() => setSelectedSemester(semesterNumber)}
+                    onClick={() =>
+                      setSelectedSemester(semesterNumber)
+                    }
                   >
-                    <span className="semester-orbit" />
-                    <span className="semester-symbol"><Layers size={28} strokeWidth={1.8} /></span>
-                    <span className="semester-kicker">ANNÉE {selectedYear}</span>
-                    <strong className="semester-number">0{number}</strong>
+                    <IconTile
+                      icon={BookMarked}
+                      color="#2563EB"
+                      background="#EAF1FF"
+                    />
+
                     <h3>Semestre {semesterNumber}</h3>
-                    <span className="semester-meta">Explorer les matières <span>→</span></span>
+                    <p>Consulter les matières</p>
                   </button>
                 );
               })}
@@ -2900,31 +2029,34 @@ async function telechargerCours(course) {
                     course.matiere_id === subject.id ||
                     course.matiereId === subject.id
                   ).length;
-                  const visual = getSubjectVisual(subject.nom);
 
                   return (
                     <div
-                      className="subject-card specialty-card"
-                      data-theme={visual.theme}
+                      className="subject-card"
                       key={subject.id}
                     >
                       <button
-                        className="subject-main specialty-main"
+                        className="subject-main"
                         onClick={() => setSelectedSubject(subject)}
                       >
-                        <span className="specialty-art" aria-hidden="true">
-                          <span className="specialty-emoji">{visual.emoji}</span>
-                          <span className="specialty-orbit" />
-                        </span>
-                        <span className="specialty-label">{visual.label}</span>
+                        <IconTile
+                          icon={BookMarked}
+                          color="#2563EB"
+                          background="#EAF1FF"
+                        />
+
                         <h3>{subject.nom}</h3>
-                        <p>{subject.universite || "Formation médicale"} · {subject.niveau}</p>
-                        <span className="specialty-semester">{subject.semestre}</span>
+
+                        <p>
+                          {subject.universite} · {subject.niveau}
+                        </p>
+
+                        <span>{subject.semestre}</span>
                       </button>
 
-                      <div className="subject-footer specialty-footer">
-                        <span>{count} cours disponibles</span>
-                        <span className="specialty-arrow"><ChevronRight size={17} /></span>
+                      <div className="subject-footer">
+                        <span>{count} cours</span>
+                        <ChevronRight size={17} />
                       </div>
 
                       {isAdmin && (
@@ -2971,9 +2103,16 @@ async function telechargerCours(course) {
             </div>
           </div>
 
-          {filteredCourses.filter(course =>
-            course.matiere_id === selectedSubject.id ||
-            course.matiereId === selectedSubject.id
+          {courses.filter(course =>
+            (
+              course.matiere_id === selectedSubject.id ||
+              course.matiereId === selectedSubject.id
+            ) &&
+            (
+              !search ||
+              normalize(course.titre || course.title)
+                .includes(normalize(search))
+            )
           ).length === 0 ? (
             <EmptyState
               icon={FileText}
@@ -2981,11 +2120,18 @@ async function telechargerCours(course) {
               description="Aucune leçon ne correspond à cette recherche."
             />
           ) : (
-            <div className="lesson-list lesson-grid">
-              {filteredCourses
+            <div className="lesson-list">
+              {courses
                 .filter(course =>
-                  course.matiere_id === selectedSubject.id ||
-                  course.matiereId === selectedSubject.id
+                  (
+                    course.matiere_id === selectedSubject.id ||
+                    course.matiereId === selectedSubject.id
+                  ) &&
+                  (
+                    !search ||
+                    normalize(course.titre || course.title)
+                      .includes(normalize(search))
+                  )
                 )
                 .map(course => (
                   <div
@@ -3075,98 +2221,6 @@ async function telechargerCours(course) {
                     )
                   }
                 />
-
-                <div className="settings-card" style={{ marginBottom: 20 }}>
-                  <div className="settings-row" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
-                    <div style={{ flex: "1 1 230px" }}>
-                      <strong>Générer des examens blancs</strong>
-                      <p>Les sujets sont créés à partir de tous les cours PDF de la matière et respectent le modèle enregistré par l'administrateur.</p>
-                    </div>
-                    <label className="field" style={{ flex: "1 1 210px" }}>
-                      <span>Matière</span>
-                      <select value={generatedSubjectId} onChange={e => setGeneratedSubjectId(e.target.value)}>
-                        <option value="">Sélectionner une matière</option>
-                        {subjects.map(subject => <option key={subject.id} value={subject.id}>{subject.nom} — {subject.niveau || ""}</option>)}
-                      </select>
-                    </label>
-                    <label className="field" style={{ flex: "0 1 130px" }}>
-                      <span>Nombre de sujets</span>
-                      <select value={generatedCount} onChange={e => setGeneratedCount(e.target.value)}>
-                        {[1, 2, 3, 4, 5].map(value => <option key={value} value={value}>{value} examen{value > 1 ? "s" : ""}</option>)}
-                      </select>
-                    </label>
-                    <button className="primary-button" type="button" onClick={genererExamens} disabled={generatingExams}>
-                      {generatingExams ? "Génération en cours..." : "Générer"}
-                    </button>
-                  </div>
-                  {generatingExams && <p style={{ marginTop: 12, color: "#2563EB", fontSize: 13 }}>Analyse du programme complet et création de sujets différents. Cela peut prendre quelques instants.</p>}
-                </div>
-
-                {generatedExams.length > 0 && (
-                  <div className="generated-exam-list" style={{ marginBottom: 24 }}>
-                    <SectionTitle eyebrow="NOUVEAUX SUJETS" title={`${generatedExams.length} examen(s) généré(s)`} description="Les corrigés sont accessibles sous chaque sujet." />
-                    {generatedExams.map((exam, index) => {
-                      const sections = Array.isArray(exam.sections) ? exam.sections : [];
-                      const flatQuestions = Array.isArray(exam.questions) ? exam.questions : [];
-                      const nestedQuestions = sections.flatMap(section => Array.isArray(section.questions) ? section.questions : []);
-                      const questions = nestedQuestions.length ? nestedQuestions : flatQuestions;
-                      const displaySections = sections.length
-                        ? sections.map((section, sectionIndex) => ({
-                            ...section,
-                            questions: Array.isArray(section.questions) && section.questions.length
-                              ? section.questions
-                              : (sectionIndex === 0 && !nestedQuestions.length ? flatQuestions : [])
-                          }))
-                        : [{ title: "Questions", questions }];
-                      const printExam = (event) => {
-                        const card = event.currentTarget.closest(".exam-print-target");
-                        if (!card) return;
-                        document.body.classList.add("printing-single-exam");
-                        card.classList.add("is-printing-exam");
-                        const correctionDetails = Array.from(card.querySelectorAll(".exam-correction"));
-                        const previousOpenStates = correctionDetails.map(detail => detail.open);
-                        correctionDetails.forEach(detail => { detail.open = true; });
-                        const cleanup = () => {
-                          document.body.classList.remove("printing-single-exam");
-                          card.classList.remove("is-printing-exam");
-                          correctionDetails.forEach((detail, detailIndex) => { detail.open = previousOpenStates[detailIndex]; });
-                          window.removeEventListener("afterprint", cleanup);
-                        };
-                        window.addEventListener("afterprint", cleanup);
-                        window.print();
-                        setTimeout(cleanup, 1500);
-                      };
-                      return (
-                        <article className="exam-card exam-print-target" key={`${exam.title || "exam"}-${index}`} style={{ marginBottom: 22 }}>
-                          <div className="exam-print-heading">
-                            <div className="exam-top"><IconTile icon={FileCheck} color="#2563EB" background="#EAF1FF" /><span className="exam-year">SUJET INÉDIT {index + 1}</span></div>
-                            <h3>{exam.title || `Examen blanc ${index + 1}`}</h3>
-                            <p>{exam.instructions || "Lisez attentivement chaque question et répondez directement sur votre copie."}</p>
-                            <div className="exam-details"><span>Durée : {exam.duration || "Selon le modèle"}</span><span>Barème : {exam.total_points ?? "Selon le modèle"} points</span></div>
-                          </div>
-                          <div className="exam-print-content">
-                            {displaySections.map((section, sectionIndex) => (
-                              <section className="exam-question-section" key={sectionIndex}>
-                                <h4>{section.title || `Partie ${sectionIndex + 1}`}</h4>
-                                {section.type && <div className="exam-section-type">{section.type}</div>}
-                                {(section.questions || []).map((question, qIndex) => (
-                                  <div className="exam-question" key={qIndex}>
-                                    <strong className="exam-question-title">{question.number || qIndex + 1}. {question.question || question.enonce}</strong>
-                                    {question.options && <ul className="exam-options">{Object.entries(question.options).map(([letter, option]) => <li key={letter}><b>{letter}.</b> {option}</li>)}</ul>}
-                                    <details className="exam-correction" style={{ marginTop: 9 }}><summary>Voir le corrigé</summary><p><b>Réponse : </b>{(question.correct_answers || question.correctAnswers || []).join(", ") || "Voir explication"}</p><p>{question.correction || question.explanation || "Correction non fournie."}</p></details>
-                                  </div>
-                                ))}
-                              </section>
-                            ))}
-                            {Array.isArray(exam.coverage) && exam.coverage.length > 0 && <div className="exam-coverage"><b>Notions évaluées :</b> {exam.coverage.join(" · ")}</div>}
-                          </div>
-                          <div className="exam-print-footer">DN Med Study · Sujet d'entraînement universitaire</div>
-                          <button className="outline-button exam-print-button" type="button" onClick={printExam} style={{ marginTop: 18 }}><Download size={15} /> Imprimer / Enregistrer en PDF</button>
-                        </article>
-                      );
-                    })}
-                  </div>
-                )}
 
                 <div className="filter-panel">
 
@@ -3388,20 +2442,27 @@ async function telechargerCours(course) {
 
                       <strong>
                         {aiFile
-                      ? aiFile.name
-                     : "Importer un cours ou document"}
+                          ? aiFile.name
+                          : "Importer ton cours PDF"}
                       </strong>
 
                       <span>
-                      Formats acceptés : PDF, PPT, PPTX, DOC, DOCX et TXT.
+                        Clique ici pour sélectionner un fichier.
                       </span>
 
                       <input
-                      type="file"
-                      accept=".pdf,.ppt,.pptx,.doc,.docx,.txt,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                        type="file"
+                        accept="*/*"
                         hidden
                         onChange={e => {
-                          setAiFile(e.target.files?.[0] || null);
+                          const selectedFile = e.target.files?.[0] || null;
+                          if (selectedFile && selectedFile.size > 50 * 1024 * 1024) {
+                            alert("Fichier trop volumineux. La limite est de 50 Mo.");
+                            e.target.value = "";
+                            setAiFile(null);
+                            return;
+                          }
+                          setAiFile(selectedFile);
                           setAiResult("");
                         }}
                       />
@@ -3428,6 +2489,11 @@ async function telechargerCours(course) {
                           id: "question",
                           label: "Poser une question",
                           icon: Brain
+                        },
+                        {
+                          id: "professeur",
+                          label: "Professeur IA",
+                          icon: GraduationCap
                         }
                       ].map(action => {
                         const Icon = action.icon;
@@ -3447,6 +2513,13 @@ async function telechargerCours(course) {
                         );
                       })}
                     </div>
+
+                    {aiAction === "professeur" && (
+                      <div className="professeur-notice">
+                        <strong>Un cours expliqué, étape par étape</strong>
+                        <span>Le professeur IA suit l'ordre du PDF, prépare des séquences, un tableau de cours, un glossaire et une narration vocale. La voix est lue par ton navigateur ; ce n'est pas encore une vidéo MP4 avec avatar animé.</span>
+                      </div>
+                    )}
 
                     {aiAction === "question" && (
                       <label className="field">
@@ -3496,6 +2569,68 @@ async function telechargerCours(course) {
 
                       {aiResultAction === "qcm" ? (
                         <QCMResult content={aiResult} />
+                      ) : aiResultAction === "professeur" ? (
+                        (() => {
+                          const cours = obtenirCoursProfesseur();
+                          const sequences = cours?.sequences || [];
+                          const sequence = sequences[Math.min(professeurIndex, Math.max(0, sequences.length - 1))];
+                          if (!cours || !sequence) {
+                            return <div className="professeur-error">Le cours a été généré, mais son format structuré n'a pas pu être lu. Utilise « Copier » pour récupérer le contenu et relance la génération si nécessaire.</div>;
+                          }
+                          return (
+                            <div className="professeur-player">
+                              <div className="professeur-player-head">
+                                <div>
+                                  <span className="professeur-kicker">COURS MAGISTRAL IA</span>
+                                  <h2>{cours.titre || "Ton cours expliqué"}</h2>
+                                  <p>{sequences.length} séquences · environ {cours.duree_estimee_minutes || "—"} minutes</p>
+                                </div>
+                                <div className="professeur-mode-switch">
+                                  <button type="button" className={professeurMode === "tableau" ? "active" : ""} onClick={() => setProfesseurMode("tableau")}>Professeur</button>
+                                  <button type="button" className={professeurMode === "diapo" ? "active" : ""} onClick={() => setProfesseurMode("diapo")}>Sans avatar</button>
+                                </div>
+                              </div>
+                              <div className={`professeur-scene ${professeurMode}`}>
+                                {professeurMode === "tableau" && (
+                                  <div className="professeur-avatar" aria-label="Représentation du professeur">
+                                    <GraduationCap size={34} />
+                                    <span>PROFESSEUR IA</span>
+                                    <small>Mode tableau</small>
+                                  </div>
+                                )}
+                                <div className="professeur-board">
+                                  <span className="professeur-page">SÉQUENCE {professeurIndex + 1} / {sequences.length} {sequence.pages_pdf ? `· ${sequence.pages_pdf}` : ""}</span>
+                                  <h3>{sequence.titre}</h3>
+                                  <ul>{(sequence.tableau || []).map((item, i) => <li key={i}>{item}</li>)}</ul>
+                                  {sequence.schema && <div className="professeur-schema">{sequence.schema}</div>}
+                                </div>
+                              </div>
+                              <div className="professeur-narration">
+                                <h3>Explication du professeur</h3>
+                                <p>{sequence.narration}</p>
+                              </div>
+                              {sequence.a_retenir?.length > 0 && (
+                                <div className="professeur-retain"><strong>À retenir</strong><ul>{sequence.a_retenir.map((item, i) => <li key={i}>{item}</li>)}</ul></div>
+                              )}
+                              {sequence.question && (
+                                <details className="professeur-question">
+                                  <summary>Vérifier ma compréhension</summary>
+                                  <p><strong>{sequence.question}</strong></p>
+                                  <p>{sequence.reponse}</p>
+                                </details>
+                              )}
+                              <div className="professeur-controls">
+                                <button type="button" className="outline-button" disabled={professeurIndex === 0} onClick={() => { arreterProfesseur(); setProfesseurIndex(v => Math.max(0, v - 1)); }}>Précédent</button>
+                                <button type="button" className="primary-button" onClick={() => parlerSequence()}><Sparkles size={15} /> Écouter la séquence</button>
+                                <button type="button" className="outline-button" onClick={arreterProfesseur}>Arrêter</button>
+                                <button type="button" className="outline-button" disabled={professeurIndex >= sequences.length - 1} onClick={() => { arreterProfesseur(); setProfesseurIndex(v => Math.min(sequences.length - 1, v + 1)); }}>Suivant</button>
+                              </div>
+                              {cours.glossaire?.length > 0 && <details className="professeur-question"><summary>Glossaire médical ({cours.glossaire.length})</summary><dl>{cours.glossaire.map((g, i) => <div key={i}><dt>{g.terme}</dt><dd>{g.definition}</dd></div>)}</dl></details>}
+                              {cours.synthese && <details className="professeur-question"><summary>Synthèse générale</summary><p>{cours.synthese}</p></details>}
+                              {cours.questions_finales?.length > 0 && <details className="professeur-question"><summary>Questions finales de révision</summary>{cours.questions_finales.map((q, i) => <div key={i}><p><strong>{i + 1}. {q.question}</strong></p><p>{q.reponse}</p></div>)}</details>}
+                            </div>
+                          );
+                        })()
                       ) : (
                         <StudyResult content={aiResult} kind={aiResultAction} />
                       )}
@@ -3635,16 +2770,6 @@ async function telechargerCours(course) {
                     <ChevronRight size={20} />
                   </button>
 
-                  <button
-                    className="admin-card"
-                    onClick={() => setModal("exam-template")}
-                  >
-                    <IconTile icon={ClipboardList} color="#0891B2" background="#E4F7FB" />
-                    <h3>Modèle d'examen par matière</h3>
-                    <p>Enregistrer une seule fois un ancien sujet pour définir uniquement la forme des futurs examens.</p>
-                    <ChevronRight size={20} />
-                  </button>
-
                 </div>
               </>
             )}
@@ -3778,8 +2903,6 @@ async function telechargerCours(course) {
             { id: "home", label: "Accueil", icon: Home },
             { id: "courses", label: "Cours", icon: BookOpen },
             { id: "ai", label: "Assistant", icon: Sparkles },
-            { id: "patient", label: "Patient", icon: Stethoscope },
-            { id: "anatomie", label: "Anatomie 3D", icon: Activity },
             { id: "exams", label: "Examens", icon: ClipboardList },
             { id: "settings", label: "Compte", icon: UserRound }
           ].map(item => {
@@ -3799,33 +2922,6 @@ async function telechargerCours(course) {
         </nav>
 
       </div>
-
-      {/* =========================================
-          MODÈLE PERMANENT D'EXAMEN
-      ========================================= */}
-      {modal === "exam-template" && (
-        <Modal title="Configurer le modèle d'examen" onClose={() => setModal("")}>
-          <form className="modal-form" onSubmit={configurerModeleExamen}>
-            <p style={{ fontSize: 13, lineHeight: 1.6, color: "#64748B" }}>
-              Ajoute un ancien sujet une seule fois pour cette matière. L'IA en extrait uniquement la structure, les types de questions, les consignes, la durée et le barème. Le contenu scientifique de ce sujet ne sera pas réutilisé.
-            </p>
-            <SelectField
-              label="Matière concernée"
-              value={templateSubjectId}
-              onChange={setTemplateSubjectId}
-              options={subjects.map(subject => ({ value: subject.id, label: `${subject.nom} — ${subject.niveau || "Niveau non précisé"}` }))}
-            />
-            <label className="field">
-              <span>Ancien sujet de référence (PDF, 4 Mo maximum)</span>
-              <input type="file" accept="application/pdf,.pdf" onChange={e => setTemplateFile(e.target.files?.[0] || null)} required />
-            </label>
-            {templateFile && <div className="file-selected"><FileCheck size={16} />{templateFile.name}</div>}
-            <button className="primary-button full-button" type="submit" disabled={templateBusy}>
-              {templateBusy ? "Analyse et enregistrement..." : "Enregistrer le modèle de cette matière"}
-            </button>
-          </form>
-        </Modal>
-      )}
 
       {/* =========================================
           MODALE : CRÉER UNE MATIÈRE
@@ -4122,39 +3218,6 @@ onChange={e => {
         @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');
 
         * { box-sizing: border-box; }
-
-        .exam-print-target { background:#fff; border:1px solid #E5EAF1; border-radius:20px; padding:26px; box-shadow:0 8px 28px rgba(20,40,70,.06); color:#172B43; }
-        .exam-print-heading { padding-bottom:20px; border-bottom:2px solid #E8EEF7; }
-        .exam-print-heading h3 { margin:18px 0 8px; font-size:clamp(21px,3vw,27px); line-height:1.3; color:#142A43; letter-spacing:-.5px; }
-        .exam-print-heading > p { color:#5D6B7B; line-height:1.65; margin:0 0 15px; }
-        .exam-year { font-size:11px; font-weight:800; letter-spacing:1.4px; color:#2563EB; }
-        .exam-details { display:flex; flex-wrap:wrap; gap:9px; }
-        .exam-details span { background:#F1F5FA; color:#40536B; border-radius:9px; padding:8px 12px; font-size:12px; font-weight:700; }
-        .exam-question-section { margin-top:24px; break-inside:avoid-page; }
-        .exam-question-section h4 { margin:0 0 5px; padding:11px 14px; background:#EFF5FF; border-left:4px solid #2563EB; border-radius:8px; color:#174A91; font-size:17px; }
-        .exam-section-type { color:#718096; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:1px; margin:8px 0; }
-        .exam-question { padding:15px 3px; border-bottom:1px solid #E9EEF4; break-inside:avoid; }
-        .exam-question-title { display:block; color:#1D2F45; font-size:14px; line-height:1.7; }
-        .exam-options { margin:10px 0 0; padding-left:27px; color:#46566A; line-height:1.8; font-size:13px; }
-        .exam-correction summary { display:inline-block; cursor:pointer; color:#2563EB; font-size:12px; font-weight:800; padding:6px 10px; border-radius:7px; background:#EFF5FF; }
-        .exam-correction p { color:#46566A; font-size:13px; line-height:1.65; margin:8px 0; }
-        .exam-coverage { margin-top:20px; padding:12px 14px; background:#F7F9FC; border-radius:9px; color:#526174; font-size:12px; line-height:1.6; }
-        .exam-print-footer { margin-top:22px; padding-top:12px; border-top:1px solid #E8EEF4; color:#91A0B1; font-size:10px; text-align:center; }
-        @media print {
-          @page { size:A4; margin:16mm 14mm; }
-          body.printing-single-exam * { visibility:hidden !important; }
-          body.printing-single-exam .exam-print-target.is-printing-exam,
-          body.printing-single-exam .exam-print-target.is-printing-exam * { visibility:visible !important; }
-          body.printing-single-exam .exam-print-target.is-printing-exam { position:absolute !important; left:0 !important; top:0 !important; width:100% !important; max-width:none !important; margin:0 !important; padding:0 !important; border:0 !important; border-radius:0 !important; box-shadow:none !important; background:#fff !important; }
-          body.printing-single-exam .exam-print-button,
-          body.printing-single-exam .exam-correction summary { display:none !important; }
-          body.printing-single-exam .exam-correction { display:block !important; }
-          body.printing-single-exam .exam-correction > * { display:block !important; }
-          body.printing-single-exam .exam-print-heading h3 { font-size:21pt !important; }
-          body.printing-single-exam .exam-question-section h4 { background:#EEF3FA !important; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
-          body.printing-single-exam .exam-question { break-inside:avoid; }
-          body.printing-single-exam .exam-print-footer { margin-top:18pt; }
-        }
 
         body {
           margin: 0;
@@ -4579,153 +3642,6 @@ onChange={e => {
           transition: .2s;
         }
 
-        /* Cartes illustrées : années et semestres */
-        .year-card, .semester-card {
-          isolation: isolate;
-          overflow: hidden;
-          min-height: 190px;
-          border: 0;
-          border-radius: 20px;
-          padding: 22px;
-          color: #FFFFFF;
-          text-align: left;
-          box-shadow: 0 12px 28px rgba(15, 40, 65, .16);
-          cursor: pointer;
-        }
-
-        .year-card {
-          background: linear-gradient(145deg, #075B49 0%, #087B60 52%, #123E43 100%);
-        }
-
-        .semester-card {
-          background: linear-gradient(145deg, #174C83 0%, #087F8C 55%, #173B58 100%);
-        }
-
-        .year-card:nth-child(2) { background: linear-gradient(145deg,#5B3B85,#8A4E83 55%,#382C58); }
-        .year-card:nth-child(3) { background: linear-gradient(145deg,#8A5420,#B47A25 55%,#51391F); }
-        .year-card:nth-child(4) { background: linear-gradient(145deg,#145D70,#168D9B 55%,#173F5B); }
-        .year-card:nth-child(5) { background: linear-gradient(145deg,#783C53,#A94E65 55%,#492C4B); }
-        .year-card:nth-child(6) { background: linear-gradient(145deg,#365C39,#648B42 55%,#263F39); }
-
-        .semester-card:nth-child(2) {
-          background: linear-gradient(145deg,#70417D,#A44E83 55%,#452E60);
-        }
-
-        .year-card::before, .semester-card::before {
-          content: "";
-          position: absolute;
-          z-index: -1;
-          width: 170px;
-          height: 170px;
-          right: -38px;
-          top: 22px;
-          border: 1px solid rgba(255,255,255,.25);
-          border-radius: 50%;
-          box-shadow: 0 0 0 17px rgba(255,255,255,.045),
-                      0 0 0 36px rgba(255,255,255,.035);
-        }
-
-        .year-card::after, .semester-card::after {
-          content: "✦";
-          position: absolute;
-          right: 24px;
-          top: 23px;
-          color: rgba(255,255,255,.75);
-          font-size: 25px;
-        }
-
-        .year-card .icon-tile, .semester-card .icon-tile {
-          border: 1px solid rgba(255,255,255,.22);
-          border-radius: 14px;
-          backdrop-filter: blur(8px);
-        }
-
-        .year-card h3, .semester-card h3 {
-          position: relative;
-          z-index: 1;
-          margin: 25px 0 7px;
-          color: #FFFFFF;
-          font-size: 19px;
-          font-weight: 800;
-          text-shadow: 0 2px 8px rgba(0,0,0,.16);
-        }
-
-        .year-card p, .semester-card p {
-          position: relative;
-          z-index: 1;
-          margin: 0;
-          color: rgba(255,255,255,.82);
-          font-size: 12px;
-          font-weight: 600;
-        }
-
-        .year-card:hover, .semester-card:hover {
-          transform: translateY(-5px);
-          box-shadow: 0 18px 34px rgba(15,40,65,.23);
-        }
-
-        /* Matières et cours */
-        .subject-card {
-          border-radius: 18px;
-          box-shadow: 0 7px 20px rgba(23,43,67,.055);
-        }
-
-        .lesson-grid {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 14px;
-        }
-
-        .lesson-grid .lesson-card {
-          position: relative;
-          min-width: 0;
-          min-height: 190px;
-          padding: 19px;
-          border: 1px solid #E5ECF3;
-          border-radius: 17px;
-          background: linear-gradient(145deg,#FFFFFF,#F5F9FC);
-          box-shadow: 0 7px 20px rgba(23,43,67,.06);
-          display: flex;
-          flex-direction: column;
-          align-items: flex-start;
-          gap: 12px;
-          transition: transform .2s ease, box-shadow .2s ease;
-        }
-
-        .lesson-grid .lesson-card:hover {
-          transform: translateY(-3px);
-          box-shadow: 0 13px 26px rgba(23,43,67,.11);
-        }
-
-        .lesson-grid .lesson-info {
-          width: 100%;
-          flex: 1;
-        }
-
-        .lesson-grid .lesson-info h3 {
-          font-size: 14px;
-          line-height: 1.45;
-          color: #17365D;
-        }
-
-        .lesson-grid .lesson-info p {
-          font-size: 11px;
-          line-height: 1.5;
-          overflow-wrap: anywhere;
-        }
-
-        .lesson-grid .lesson-actions {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 8px;
-          width: 100%;
-        }
-
-        .lesson-grid .lesson-actions button {
-          flex: 1;
-          min-width: 0;
-        }
-
         .subject-main {
           display: block;
           width: 100%;
@@ -4917,6 +3833,49 @@ onChange={e => {
         .upload-area strong { font-size: 13px; color: #172B43; }
         .upload-area span { font-size: 11px; color: #8391A2; }
 
+
+        .professeur-notice {
+          display: grid; gap: 6px; padding: 14px; margin: 14px 0;
+          border: 1px solid #BFDBFE; border-radius: 12px; background: #EFF6FF;
+          color: #1E3A8A; font-size: 12px; line-height: 1.6;
+        }
+        .professeur-notice span { color: #475569; }
+        .professeur-player { display: grid; gap: 16px; color: #172B43; }
+        .professeur-player-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+        .professeur-kicker { color: #2563EB; font-size: 10px; font-weight: 800; letter-spacing: 1.2px; }
+        .professeur-player-head h2 { margin: 5px 0; font-size: 20px; }
+        .professeur-player-head p { margin: 0; color: #64748B; font-size: 12px; }
+        .professeur-mode-switch { display: flex; gap: 5px; padding: 4px; background: #F1F5F9; border-radius: 10px; }
+        .professeur-mode-switch button { border: 0; border-radius: 7px; padding: 8px 10px; background: transparent; color: #475569; font-size: 11px; font-weight: 700; }
+        .professeur-mode-switch button.active { background: white; color: #1D4ED8; box-shadow: 0 1px 4px #0001; }
+        .professeur-scene { display: grid; grid-template-columns: 125px 1fr; gap: 12px; min-height: 220px; padding: 14px; border-radius: 14px; background: #0F172A; }
+        .professeur-scene.diapo { grid-template-columns: 1fr; }
+        .professeur-avatar { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border-radius: 12px; background: #1E293B; color: #BFDBFE; text-align: center; }
+        .professeur-avatar span { font-size: 9px; font-weight: 800; letter-spacing: .8px; }
+        .professeur-avatar small { color: #94A3B8; font-size: 10px; }
+        .professeur-board { align-self: stretch; padding: 16px; border-radius: 10px; background: #F8FAFC; }
+        .professeur-page { color: #2563EB; font-size: 9px; font-weight: 800; letter-spacing: .8px; }
+        .professeur-board h3 { margin: 8px 0 12px; font-size: 18px; }
+        .professeur-board ul, .professeur-retain ul { padding-left: 19px; margin: 8px 0; }
+        .professeur-board li, .professeur-retain li { margin: 6px 0; font-size: 12px; line-height: 1.5; }
+        .professeur-schema { margin-top: 12px; padding: 12px; border-radius: 8px; background: #DBEAFE; color: #1E40AF; text-align: center; font-weight: 800; font-size: 13px; overflow-wrap: anywhere; }
+        .professeur-narration, .professeur-retain, .professeur-question { padding: 15px; border: 1px solid #E2E8F0; border-radius: 11px; background: white; }
+        .professeur-narration h3 { margin: 0 0 8px; font-size: 14px; }
+        .professeur-narration p, .professeur-question p { margin: 7px 0; color: #475569; font-size: 13px; line-height: 1.75; white-space: pre-wrap; }
+        .professeur-retain strong { color: #1D4ED8; font-size: 13px; }
+        .professeur-question summary { cursor: pointer; color: #1D4ED8; font-size: 12px; font-weight: 800; }
+        .professeur-question dl { display: grid; gap: 9px; }
+        .professeur-question dt { font-weight: 800; font-size: 12px; }
+        .professeur-question dd { margin: 3px 0 0; color: #475569; font-size: 12px; line-height: 1.6; }
+        .professeur-controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+        .professeur-controls button { font-size: 11px; }
+        .professeur-error { padding: 14px; color: #991B1B; background: #FEF2F2; border-radius: 10px; font-size: 12px; }
+        @media (max-width: 560px) {
+          .professeur-scene { grid-template-columns: 1fr; }
+          .professeur-avatar { min-height: 92px; }
+          .professeur-controls button { flex: 1 1 42%; }
+        }
+
         .ai-actions {
           display: flex;
           flex-wrap: wrap;
@@ -4970,31 +3929,6 @@ onChange={e => {
 
         .result-header h2 { font-size: 18px; margin: 0; }
 
-
-        .study-result { margin-top:15px; padding:22px; border:1px solid #E2E8F0; border-radius:15px; background:#F8FAFC; color:#334155; font-size:14px; line-height:1.8; overflow-wrap:anywhere; }
-        .study-result-label { display:inline-block; margin-bottom:15px; padding:5px 9px; border-radius:7px; background:#E8F1FF; color:#2563EB; font-size:9px; font-weight:900; letter-spacing:1px; }
-        .study-result h2 { margin:18px 0 10px; color:#17345A; font-size:20px; line-height:1.35; }
-        .study-result h3 { margin:17px 0 8px; color:#2563EB; font-size:16px; line-height:1.4; }
-        .study-result p { margin:0 0 12px; }
-        .study-result ul,.study-result ol { margin:7px 0 15px; padding-left:23px; }
-        .study-result li { margin:5px 0; padding-left:3px; }
-        .study-result strong { color:#172B43; font-weight:800; }
-        .study-result code { padding:2px 5px; border-radius:5px; background:#E2E8F0; }
-        .study-flashcards { border-top:3px solid #8B5CF6; }
-        .study-resume { border-top:3px solid #2563EB; }
-        .study-chat { border-top:3px solid #06B6D4; }
-        .dark-mode .lesson-grid .lesson-card {
-          background: linear-gradient(145deg,#192A3C,#1B3045);
-          border-color: #334B63;
-        }
-        .dark-mode .lesson-grid .lesson-info h3 { color: #E5EEF8; }
-        .dark-mode .study-result { background:#172538; border-color:#334155; color:#D5DFEA; }
-        .dark-mode .study-result h2,.dark-mode .study-result strong { color:#F1F5F9; }
-        .dark-mode .study-result h3 { color:#7CB7FF; }
-        .dark-mode .study-result-label { background:#243D5C; color:#93C5FD; }
-        .dark-mode .study-result code { background:#334155; }
-        @media(max-width:600px) { .study-result { padding:16px; font-size:13px; } .study-result h2 { font-size:18px; } .study-result h3 { font-size:15px; } }
-
         .result-content {
           white-space: pre-wrap;
           line-height: 1.8;
@@ -5007,6 +3941,65 @@ onChange={e => {
           overflow-wrap: anywhere;
         }
 
+
+        .study-document {
+          margin-top: 16px;
+          padding: clamp(18px, 3vw, 30px);
+          border: 1px solid #E2EAF3;
+          border-radius: 18px;
+          background: linear-gradient(180deg, #FFFFFF 0%, #F8FBFF 100%);
+          color: #26384D;
+          box-shadow: 0 8px 24px rgba(25, 54, 90, .055);
+          overflow-wrap: anywhere;
+        }
+        .study-document-label {
+          display: inline-flex;
+          align-items: center;
+          margin-bottom: 18px;
+          padding: 7px 11px;
+          border-radius: 999px;
+          background: #EAF2FF;
+          color: #2563EB;
+          font-size: 10px;
+          font-weight: 900;
+          letter-spacing: 1.1px;
+        }
+        .study-heading {
+          margin: 25px 0 11px;
+          color: #15304D;
+          font-weight: 850;
+          line-height: 1.35;
+        }
+        .study-heading:first-of-type { margin-top: 4px; }
+        h2.study-heading { font-size: clamp(20px, 3vw, 25px); padding-bottom: 10px; border-bottom: 2px solid #E6EEF8; }
+        h3.study-heading { font-size: 17px; padding-left: 12px; border-left: 3px solid #3182CE; }
+        h4.study-heading { font-size: 14px; color: #2563EB; }
+        .study-paragraph { margin: 10px 0; font-size: 14px; line-height: 1.85; color: #40536A; }
+        .study-paragraph strong, .study-list strong { color: #173B63; font-weight: 800; }
+        .study-list { margin: 10px 0 17px; padding-left: 25px; color: #40536A; }
+        .study-list li { padding: 4px 0 4px 5px; line-height: 1.75; font-size: 13.5px; }
+        .study-list li::marker { color: #3182CE; font-weight: 800; }
+        .study-document code { padding: 2px 6px; border-radius: 5px; background: #EAF0F7; color: #1D4F82; }
+        .study-flashcards { background: linear-gradient(145deg, #FBFAFF, #FFFFFF 65%); border-color: #E9E1FA; }
+        .study-flashcards .study-heading { padding: 12px 15px; border: 1px solid #E8E0F7; border-radius: 12px; background: #F5F0FF; color: #56369A; }
+        .study-flashcards .study-paragraph { padding: 3px 2px; }
+        .dark-mode .study-document { background: linear-gradient(180deg, #192A3C, #142438); border-color: #354A60; color: #E5EDF7; }
+        .dark-mode .study-heading { color: #E5EDF7; }
+        .dark-mode h2.study-heading { border-color: #354A60; }
+        .dark-mode h3.study-heading { border-color: #60A5FA; }
+        .dark-mode h4.study-heading, .dark-mode .study-document-label { color: #93C5FD; }
+        .dark-mode .study-document-label { background: #203B5B; }
+        .dark-mode .study-paragraph, .dark-mode .study-list { color: #C5D2E0; }
+        .dark-mode .study-paragraph strong, .dark-mode .study-list strong { color: #F1F6FC; }
+        .dark-mode .study-list li::marker { color: #60A5FA; }
+        .dark-mode .study-document code { background: #263B52; color: #BFDBFE; }
+        .dark-mode .study-flashcards .study-heading { background: #30264A; border-color: #514071; color: #DDD0FF; }
+        @media (max-width: 600px) {
+          .study-document { padding: 17px 14px; border-radius: 14px; }
+          .study-paragraph { font-size: 13px; line-height: 1.8; }
+          .study-list li { font-size: 12.5px; }
+          .study-heading { margin-top: 21px; }
+        }
 
         .qcm-experience { display: grid; gap: 18px; margin-top: 16px; }
         .qcm-summary {
@@ -5357,31 +4350,7 @@ onChange={e => {
           .stat-card strong { font-size: 19px; }
           .stat-card span { font-size: 10px; }
 
-          .tools-grid, .exams-grid, .admin-grid {
-            grid-template-columns: 1fr;
-          }
-
-          .subjects-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 11px;
-          }
-
-          .year-card, .semester-card {
-            min-height: 165px;
-            padding: 15px;
-            border-radius: 16px;
-          }
-
-          .year-card h3, .semester-card h3 {
-            font-size: 15px;
-            margin-top: 20px;
-          }
-
-          .year-card p, .semester-card p {
-            font-size: 10px;
-          }
-
-          .lesson-grid {
+          .tools-grid, .subjects-grid, .exams-grid, .admin-grid {
             grid-template-columns: 1fr;
           }
 
@@ -5401,7 +4370,50 @@ onChange={e => {
           .qcm-final-result .outline-button { width: 100%; justify-content: center; }
 
 
-          .ai-actions {
+  
+        .professeur-notice {
+          display: grid; gap: 6px; padding: 14px; margin: 14px 0;
+          border: 1px solid #BFDBFE; border-radius: 12px; background: #EFF6FF;
+          color: #1E3A8A; font-size: 12px; line-height: 1.6;
+        }
+        .professeur-notice span { color: #475569; }
+        .professeur-player { display: grid; gap: 16px; color: #172B43; }
+        .professeur-player-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+        .professeur-kicker { color: #2563EB; font-size: 10px; font-weight: 800; letter-spacing: 1.2px; }
+        .professeur-player-head h2 { margin: 5px 0; font-size: 20px; }
+        .professeur-player-head p { margin: 0; color: #64748B; font-size: 12px; }
+        .professeur-mode-switch { display: flex; gap: 5px; padding: 4px; background: #F1F5F9; border-radius: 10px; }
+        .professeur-mode-switch button { border: 0; border-radius: 7px; padding: 8px 10px; background: transparent; color: #475569; font-size: 11px; font-weight: 700; }
+        .professeur-mode-switch button.active { background: white; color: #1D4ED8; box-shadow: 0 1px 4px #0001; }
+        .professeur-scene { display: grid; grid-template-columns: 125px 1fr; gap: 12px; min-height: 220px; padding: 14px; border-radius: 14px; background: #0F172A; }
+        .professeur-scene.diapo { grid-template-columns: 1fr; }
+        .professeur-avatar { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border-radius: 12px; background: #1E293B; color: #BFDBFE; text-align: center; }
+        .professeur-avatar span { font-size: 9px; font-weight: 800; letter-spacing: .8px; }
+        .professeur-avatar small { color: #94A3B8; font-size: 10px; }
+        .professeur-board { align-self: stretch; padding: 16px; border-radius: 10px; background: #F8FAFC; }
+        .professeur-page { color: #2563EB; font-size: 9px; font-weight: 800; letter-spacing: .8px; }
+        .professeur-board h3 { margin: 8px 0 12px; font-size: 18px; }
+        .professeur-board ul, .professeur-retain ul { padding-left: 19px; margin: 8px 0; }
+        .professeur-board li, .professeur-retain li { margin: 6px 0; font-size: 12px; line-height: 1.5; }
+        .professeur-schema { margin-top: 12px; padding: 12px; border-radius: 8px; background: #DBEAFE; color: #1E40AF; text-align: center; font-weight: 800; font-size: 13px; overflow-wrap: anywhere; }
+        .professeur-narration, .professeur-retain, .professeur-question { padding: 15px; border: 1px solid #E2E8F0; border-radius: 11px; background: white; }
+        .professeur-narration h3 { margin: 0 0 8px; font-size: 14px; }
+        .professeur-narration p, .professeur-question p { margin: 7px 0; color: #475569; font-size: 13px; line-height: 1.75; white-space: pre-wrap; }
+        .professeur-retain strong { color: #1D4ED8; font-size: 13px; }
+        .professeur-question summary { cursor: pointer; color: #1D4ED8; font-size: 12px; font-weight: 800; }
+        .professeur-question dl { display: grid; gap: 9px; }
+        .professeur-question dt { font-weight: 800; font-size: 12px; }
+        .professeur-question dd { margin: 3px 0 0; color: #475569; font-size: 12px; line-height: 1.6; }
+        .professeur-controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+        .professeur-controls button { font-size: 11px; }
+        .professeur-error { padding: 14px; color: #991B1B; background: #FEF2F2; border-radius: 10px; font-size: 12px; }
+        @media (max-width: 560px) {
+          .professeur-scene { grid-template-columns: 1fr; }
+          .professeur-avatar { min-height: 92px; }
+          .professeur-controls button { flex: 1 1 42%; }
+        }
+
+        .ai-actions {
             display: grid;
             grid-template-columns: 1fr;
           }
@@ -5501,168 +4513,37 @@ onChange={e => {
         .field input, .field textarea {
           scroll-margin-bottom: 120px;
         }
-        /* Identités visuelles distinctes : années, semestres et matières */
-        .year-card {
-          min-height: 205px;
-          display: flex;
-          flex-direction: column;
-          align-items: flex-start;
-          justify-content: flex-end;
-          position: relative;
-          isolation: isolate;
-          padding: 20px;
-          border-radius: 23px;
-          overflow: hidden;
-          border: 0;
-          text-align: left;
-          color: #fff;
-          background: linear-gradient(145deg,#075B49,#0B8067 58%,#123F48);
-          box-shadow: 0 13px 28px rgba(16,54,68,.15);
-        }
-        .year-card-2 { background: linear-gradient(145deg,#49306E,#87508D 58%,#392A55); }
-        .year-card-3 { background: linear-gradient(145deg,#754516,#B57A28 58%,#57391F); }
-        .year-card-4 { background: linear-gradient(145deg,#104D65,#1595A1 58%,#173F59); }
-        .year-card-5 { background: linear-gradient(145deg,#71394F,#B24F70 58%,#4B2E51); }
-        .year-card-6 { background: linear-gradient(145deg,#31583B,#729C48 58%,#29443A); }
-        .year-card::before { content:""; position:absolute; z-index:-1; width:210px; height:210px; right:-85px; top:-78px; border:1px solid rgba(255,255,255,.24); border-radius:50%; box-shadow:0 0 0 20px rgba(255,255,255,.045),0 0 0 42px rgba(255,255,255,.035); }
-        .year-watermark { position:absolute; right:15px; top:5px; font-size:92px; line-height:1; font-weight:900; letter-spacing:-7px; color:rgba(255,255,255,.13); }
-        .year-symbol { width:57px; height:57px; display:grid; place-items:center; border-radius:17px; color:#fff; background:rgba(255,255,255,.17); border:1px solid rgba(255,255,255,.24); backdrop-filter:blur(8px); margin-bottom:auto; }
-        .year-kicker,.semester-kicker { margin-top:23px; font-size:9px; font-weight:800; letter-spacing:1.7px; color:rgba(255,255,255,.72); }
-        .year-card h3 { margin:7px 0 10px; color:#fff; font-size:18px; font-weight:800; }
-        .year-meta,.semester-meta { display:flex; width:100%; justify-content:space-between; align-items:center; color:rgba(255,255,255,.88); font-size:12px; font-weight:700; }
-        .year-meta span,.semester-meta span { font-size:20px; }
-        .year-card:hover { transform:translateY(-4px); box-shadow:0 18px 32px rgba(16,54,68,.23); }
-
-        .semester-card { min-height:185px; position:relative; display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-end; overflow:hidden; isolation:isolate; padding:20px; border:0; border-radius:20px; text-align:left; color:#fff; background:linear-gradient(135deg,#164C78,#247FA0); }
-        .semester-card-2 { background:linear-gradient(135deg,#594078,#A04D80); }
-        .semester-orbit { position:absolute; z-index:-1; width:150px; height:150px; right:-30px; top:-40px; border:1px solid rgba(255,255,255,.25); border-radius:50%; box-shadow:0 0 0 14px rgba(255,255,255,.05),0 0 0 30px rgba(255,255,255,.035); }
-        .semester-symbol { position:absolute; right:18px; top:18px; width:48px; height:48px; display:grid; place-items:center; border-radius:15px; color:#fff; background:rgba(255,255,255,.16); }
-        .semester-number { position:absolute; right:17px; bottom:42px; font-size:76px; line-height:1; color:rgba(255,255,255,.13); }
-        .semester-card h3 { margin:5px 0 12px; color:#fff; font-size:19px; font-weight:800; }
-        .semester-meta { font-size:11px; }
-        .semester-card:hover { transform:translateY(-4px); }
-
-        .specialty-card { min-width:0; padding:0; overflow:hidden; border:1px solid #E5ECF3; border-radius:20px; background:#fff; box-shadow:0 8px 22px rgba(23,43,67,.065); transition:transform .2s ease,box-shadow .2s ease; }
-        .specialty-card:hover { transform:translateY(-4px); box-shadow:0 15px 30px rgba(23,43,67,.12); }
-        .specialty-main { position:relative; display:flex; flex-direction:column; align-items:flex-start; min-height:185px; padding:15px !important; overflow:hidden; }
-        .specialty-art { position:relative; display:grid; place-items:center; width:100%; height:90px; margin-bottom:11px; overflow:hidden; border-radius:15px; background:linear-gradient(135deg,#EAF2FF,#F5F7FC); }
-        .specialty-emoji { position:relative; z-index:1; font-size:43px; line-height:1; filter:drop-shadow(0 5px 5px rgba(20,50,80,.13)); }
-        .specialty-orbit { position:absolute; width:100px; height:100px; border:1px solid rgba(49,87,135,.12); border-radius:50%; box-shadow:0 0 0 12px rgba(49,87,135,.035); }
-        .specialty-label { font-size:9px; font-weight:800; letter-spacing:1px; text-transform:uppercase; color:#71839A; }
-        .specialty-main h3 { margin:5px 0 5px !important; font-size:14px !important; line-height:1.3; color:#1D344E; font-weight:800; }
-        .specialty-main p { margin:0 0 7px !important; font-size:10px !important; color:#8492A3; }
-        .specialty-main .specialty-semester { display:inline-flex; padding:5px 8px; border-radius:8px; background:#F1F5FA; color:#52677F; font-size:9px; font-weight:700; }
-        .specialty-footer { margin:0; padding:10px 14px; border-top:1px solid #EEF2F6; color:#60748B; font-size:10px; }
-        .specialty-arrow { display:grid; place-items:center; width:26px; height:26px; border-radius:9px; color:#2563EB; background:#EEF4FF; }
-        .specialty-card[data-theme="cardio"] .specialty-art,.specialty-card[data-theme="hemato"] .specialty-art { background:linear-gradient(135deg,#FFF0F1,#FFE1E6); }
-        .specialty-card[data-theme="neuro"] .specialty-art { background:linear-gradient(135deg,#F1EDFF,#E4DEFF); }
-        .specialty-card[data-theme="parasito"] .specialty-art,.specialty-card[data-theme="microbio"] .specialty-art { background:linear-gradient(135deg,#E8F8EF,#D9F1E3); }
-        .specialty-card[data-theme="pharmaco"] .specialty-art { background:linear-gradient(135deg,#EAF3FF,#DDEBFF); }
-        .specialty-card[data-theme="respiratoire"] .specialty-art,.specialty-card[data-theme="physio"] .specialty-art { background:linear-gradient(135deg,#E4F7FA,#D4EFF4); }
-        .specialty-card[data-theme="biochimie"] .specialty-art,.specialty-card[data-theme="genetique"] .specialty-art { background:linear-gradient(135deg,#FFF6E6,#FCE9C8); }
-        .specialty-card[data-theme="odontologie"] .specialty-art { background:linear-gradient(135deg,#EAF7FF,#D9EEFA); }
-        .dark-mode .specialty-card { background:#172536; border-color:#2C4055; }
-        .dark-mode .specialty-main h3 { color:#F1F5F9; }
-        .dark-mode .specialty-main p { color:#A5B4C5; }
-        .dark-mode .specialty-main .specialty-semester { background:#24384D; color:#C7D5E4; }
-        .dark-mode .specialty-footer { border-color:#2C4055; color:#B6C5D5; }
-        @media (max-width:600px) {
-          .year-card { min-height:190px; padding:15px; }
-          .year-card h3 { font-size:15px; }
-          .semester-card { min-height:170px; padding:15px; }
-          .specialty-main { min-height:174px; padding:11px !important; }
-          .specialty-art { height:76px; }
-          .specialty-emoji { font-size:36px; }
-          .specialty-main h3 { font-size:12px !important; }
-          .specialty-main p { font-size:9px !important; }
-        }
-
-        /* Cartes immersives : l’illustration occupe toute la surface */
-        .specialty-card {
-          position:relative;
-          min-height:270px;
-          border:0;
-          border-radius:22px;
-          overflow:hidden;
-          background:linear-gradient(145deg,#DCEBFA,#AFC8E5);
-          box-shadow:0 12px 28px rgba(23,43,67,.13);
-        }
-        .specialty-main {
-          position:relative;
-          z-index:1;
-          width:100%;
-          min-height:270px;
-          padding:18px !important;
-          justify-content:flex-end;
-          background:linear-gradient(180deg,rgba(9,28,49,.02) 20%,rgba(9,28,49,.12) 48%,rgba(9,28,49,.88) 100%);
-          color:#fff;
-        }
-        .specialty-art {
-          position:absolute;
-          inset:0;
-          width:100%;
-          height:100%;
-          margin:0;
-          border-radius:0;
-          display:grid;
-          place-items:center;
-          background:linear-gradient(145deg,#E6F1FF,#B8D3F2);
-        }
-        .specialty-emoji {
-          position:absolute;
-          z-index:1;
-          top:50%;
-          left:50%;
-          transform:translate(-50%,-58%);
-          font-size:clamp(92px,19vw,150px);
-          line-height:1;
-          filter:drop-shadow(0 12px 14px rgba(10,35,60,.22));
-        }
-        .specialty-orbit { width:72%; height:72%; border:1px solid rgba(255,255,255,.48); box-shadow:0 0 0 18px rgba(255,255,255,.10),0 0 0 38px rgba(255,255,255,.07); }
-        .specialty-label { position:relative; z-index:2; color:rgba(255,255,255,.82); font-size:9px; letter-spacing:1.3px; }
-        .specialty-main h3 { position:relative; z-index:2; margin:6px 0 !important; color:#fff !important; font-size:15px !important; line-height:1.25; text-shadow:0 2px 8px rgba(0,0,0,.25); }
-        .specialty-main p { position:relative; z-index:2; color:rgba(255,255,255,.82) !important; font-size:10px !important; margin:0 0 8px !important; }
-        .specialty-main .specialty-semester { position:relative; z-index:2; background:rgba(255,255,255,.19); color:#fff; border:1px solid rgba(255,255,255,.28); backdrop-filter:blur(8px); }
-        .specialty-footer { position:absolute; z-index:3; left:0; right:0; bottom:0; margin:0; padding:10px 14px; border:0; color:#fff; background:rgba(8,27,46,.28); backdrop-filter:blur(9px); }
-        .specialty-arrow { color:#17365D; background:#fff; }
-        .specialty-card[data-theme="cardio"] .specialty-art,.specialty-card[data-theme="hemato"] .specialty-art { background:linear-gradient(145deg,#F8B8C1,#B93F61); }
-        .specialty-card[data-theme="neuro"] .specialty-art { background:linear-gradient(145deg,#D4C8FF,#6652A7); }
-        .specialty-card[data-theme="parasito"] .specialty-art,.specialty-card[data-theme="microbio"] .specialty-art { background:linear-gradient(145deg,#C9F0D9,#398A68); }
-        .specialty-card[data-theme="pharmaco"] .specialty-art { background:linear-gradient(145deg,#C9E4FF,#477BB8); }
-        .specialty-card[data-theme="respiratoire"] .specialty-art,.specialty-card[data-theme="physio"] .specialty-art { background:linear-gradient(145deg,#BDEBF0,#287F91); }
-        .specialty-card[data-theme="biochimie"] .specialty-art,.specialty-card[data-theme="genetique"] .specialty-art { background:linear-gradient(145deg,#FFE3AD,#B77A2C); }
-        .specialty-card[data-theme="odontologie"] .specialty-art { background:linear-gradient(145deg,#CDEBFA,#397EA5); }
-        .specialty-card[data-theme="histo-embryo"] .specialty-art { background:linear-gradient(145deg,#F7D6E8,#A64D7B); }
-        .specialty-card[data-theme="semiologie"] .specialty-art { background:linear-gradient(145deg,#D8E8F7,#426D9C); }
-        .specialty-card[data-theme="soins-infirmiers"] .specialty-art { background:linear-gradient(145deg,#D7F1ED,#398B83); }
-        .specialty-card[data-theme="biophysique"] .specialty-art { background:linear-gradient(145deg,#D9E8FF,#536FAE); }
-        .specialty-card[data-theme="physique"] .specialty-art { background:linear-gradient(145deg,#DCE4F7,#596A9D); }
-        .specialty-card[data-theme="anglais"] .specialty-art { background:linear-gradient(145deg,#F6D9DE,#A83D52); }
-        .specialty-card[data-theme="mathematiques"] .specialty-art { background:linear-gradient(145deg,#D8EBDD,#43805B); }
-        .specialty-card[data-theme="physique"] .specialty-emoji { font-size:clamp(48px,10vw,82px); font-weight:800; letter-spacing:-4px; }
-        .specialty-card[data-theme="mathematiques"] .specialty-emoji { font-size:clamp(110px,22vw,160px); font-weight:800; }
-        .dark-mode .specialty-card { background:#172536; }
-        @media (max-width:600px) {
-          .specialty-card,.specialty-main { min-height:245px; }
-          .specialty-main { padding:14px !important; }
-          .specialty-emoji { font-size:clamp(86px,23vw,124px); }
-          .specialty-main h3 { font-size:13px !important; }
-        }
-        `}</style>
+            `}</style>
 
       {pdfOuvert && (
-        /\.(pptx?)$/i.test(pdfOuvert.split(/[?#]/)[0]) ? (
-          <PptxViewer
-            url={pdfOuvert}
-            onClose={() => setPdfOuvert(null)}
-          />
-        ) : (
-          <PdfViewer
-            url={pdfOuvert}
-            onClose={() => setPdfOuvert(null)}
-          />
-        )
-      )}
+  /\.(pptx?)$/i.test(pdfOuvert.split(/[?#]/)[0]) ? (
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 9999,
+        background: "#fff",
+        overflowY: "auto"
+      }}
+    >
+      <div style={{ padding: 12, textAlign: "right" }}>
+        <button
+          type="button"
+          onClick={() => setPdfOuvert(null)}
+        >
+          Fermer
+        </button>
+      </div>
+
+      <PptxViewer url={pdfOuvert} />
+    </div>
+  ) : (
+    <PdfViewer
+      url={pdfOuvert}
+      onClose={() => setPdfOuvert(null)}
+    />
+  )
+)}
 
     </main>
   );
