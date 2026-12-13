@@ -2086,63 +2086,92 @@ async function telechargerCours(course) {
       return alert("Sélectionne un document.");
     }
 
-    const formatsIA = ["pdf", "pptx", "docx", "txt"];
-    const extensionIA = aiFile.name.split(".").pop()?.toLowerCase();
-    if (!formatsIA.includes(extensionIA)) {
-      return alert("Format non pris en charge. Utilise PDF, PPTX, DOCX ou TXT. Convertis les anciens fichiers PPT et DOC.");
-    }
-    if (aiFile.size > 4 * 1024 * 1024) {
-      return alert("Document trop volumineux. La limite est de 4 Mo. Compresse-le ou exporte-le en PDF allégé.");
-    }
-
     setBusy(true);
     setAiResult("");
     setAiSources([]);
 
     try {
-      const formData = new FormData();
+      const {
+        data: { session },
+        error: sessionError
+      } = await supabase.auth.getSession();
 
-      formData.append("fichier", aiFile);
-      formData.append("action", aiAction);
-
-      if (aiQuestion.trim()) {
-        formData.append("question", aiQuestion.trim());
+      if (sessionError || !session?.access_token) {
+        alert("Connecte-toi pour utiliser l'Assistant IA.");
+        window.location.href = "/connexion";
+        return;
       }
 
-      const {
-  data: { session },
-  error: sessionError
-} = await supabase.auth.getSession();
+      // Le document part directement du navigateur vers Backblaze.
+      // Vercel ne reçoit que le nom, l'action et la clé de stockage.
+      const extension = aiFile.name.split(".").pop()?.toLowerCase();
+      const mimeTypes = {
+        pdf: "application/pdf",
+        pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        txt: "text/plain"
+      };
+      const contentType = mimeTypes[extension];
+      if (!contentType) {
+        throw new Error("Format non pris en charge. Utilise PDF, PPTX, DOCX ou TXT.");
+      }
+      if (aiFile.size > 50 * 1024 * 1024) {
+        throw new Error("Le document dépasse la limite de 50 Mo.");
+      }
 
-if (sessionError || !session?.access_token) {
-  alert("Connecte-toi pour utiliser l'Assistant IA.");
-  window.location.href = "/connexion";
-  return;
-}
+      const uploadResponse = await fetch("/api/storage", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({
+          action: "ai-upload",
+          fileName: aiFile.name,
+          contentType,
+          fileSize: aiFile.size
+        })
+      });
+      const uploadData = await uploadResponse.json().catch(() => ({}));
+      if (!uploadResponse.ok || !uploadData.uploadUrl || !uploadData.storageKey) {
+        throw new Error(uploadData.error || "Impossible de préparer l'envoi du document.");
+      }
 
-const response = await fetch("/api/ia", {
-  method: "POST",
-  headers: {
-    Authorization: `Bearer ${session.access_token}`
-  },
-  body: formData
-});
+      const directUpload = await fetch(uploadData.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": contentType },
+        body: aiFile
+      });
+      if (!directUpload.ok) {
+        throw new Error(`Échec de l'envoi vers Backblaze (${directUpload.status}).`);
+      }
 
-      const responseText = await response.text();
+      const response = await fetch("/api/ia", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({
+          storageKey: uploadData.storageKey,
+          fileName: aiFile.name,
+          action: aiAction,
+          question: aiQuestion.trim()
+        })
+      });
+
+      const rawResponse = await response.text();
       let data;
       try {
-        data = responseText ? JSON.parse(responseText) : {};
+        data = rawResponse ? JSON.parse(rawResponse) : {};
       } catch {
-        const extrait = responseText.slice(0, 220).replace(/\s+/g, " ");
-        throw new Error(
-          response.status === 413
-            ? "Document trop volumineux pour le serveur. Réduis-le à moins de 4 Mo."
-            : `Le serveur a renvoyé une réponse inattendue (HTTP ${response.status}). ${extrait}`
-        );
+        throw new Error(rawResponse.slice(0, 300) || "Réponse invalide du serveur IA.");
       }
 
       if (!response.ok) {
-        throw new Error(data.error || data.details || `Erreur serveur HTTP ${response.status}.`);
+        throw new Error(
+          data.error || "Erreur pendant l'analyse."
+        );
       }
 
       const result =
@@ -3364,12 +3393,12 @@ const response = await fetch("/api/ia", {
                       </strong>
 
                       <span>
-                      Formats acceptés : PDF, PPTX, DOCX et TXT (4 Mo maximum).
+                      Formats acceptés : PDF, PPT, PPTX, DOC, DOCX et TXT.
                       </span>
 
                       <input
                       type="file"
-                      accept=".pdf,.pptx,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                      accept=".pdf,.ppt,.pptx,.doc,.docx,.txt,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
                         hidden
                         onChange={e => {
                           setAiFile(e.target.files?.[0] || null);
