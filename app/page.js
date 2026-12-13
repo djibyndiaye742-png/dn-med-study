@@ -293,66 +293,66 @@ function Modal({ title, children, onClose }) {
 }
 
 
-function formatScientificText(value) {
-  let text = String(value ?? "");
-  const commands = {
-    "\\alpha": "α", "\\beta": "β", "\\gamma": "γ", "\\mu": "μ",
-    "\\Delta": "Δ", "\\delta": "δ", "\\rightarrow": "→", "\\to": "→",
-    "\\leftrightarrow": "↔", "\\rightleftharpoons": "⇌", "\\uparrow": "↑",
-    "\\downarrow": "↓", "\\times": "×", "\\pm": "±", "\\leq": "≤",
-    "\\geq": "≥", "\\neq": "≠", "\\approx": "≈", "\\infty": "∞",
-    "\\degree": "°", "\\%": "%"
-  };
-  for (const [from, to] of Object.entries(commands)) text = text.split(from).join(to);
-  text = text.replace(/\\(?:mathrm|text|mathbf|mathit)\{([^{}]*)\}/g, "$1");
-  const sub = {"0":"₀","1":"₁","2":"₂","3":"₃","4":"₄","5":"₅","6":"₆","7":"₇","8":"₈","9":"₉","+":"₊","-":"₋","=":"₌","(":"₍",")":"₎","i":"ᵢ","n":"ₙ"};
-  const sup = {"0":"⁰","1":"¹","2":"²","3":"³","4":"⁴","5":"⁵","6":"⁶","7":"⁷","8":"⁸","9":"⁹","+":"⁺","-":"⁻","=":"⁼","(":"⁽",")":"⁾","i":"ⁱ","n":"ⁿ"};
-  text = text.replace(/_\{([^{}]+)\}|_([A-Za-z0-9+-])/g, (_, a, b) => [...(a || b)].map(c => sub[c] || c).join(""));
-  text = text.replace(/\^\{([^{}]+)\}|\^([A-Za-z0-9+-])/g, (_, a, b) => [...(a || b)].map(c => sup[c] || c).join(""));
-  return text.replace(/\\\(|\\\)|\\\[|\\\]|\$\$?/g, "").replace(/\\\\/g, " ").replace(/\s{2,}/g, " ").trim();
-}
-
-function parseStructuredResult(content, key) {
+function parseQCMResult(content) {
   if (!content) return null;
+
   try {
-    let raw = String(content).trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+    let raw = String(content).trim();
+    raw = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+
     let parsed;
-    try { parsed = JSON.parse(raw); }
-    catch {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
       const start = raw.indexOf("{");
       const end = raw.lastIndexOf("}");
       if (start < 0 || end <= start) return null;
       parsed = JSON.parse(raw.slice(start, end + 1));
     }
-    const rows = parsed[key] || parsed.questions || parsed.cards || parsed.flashcards;
-    if (!Array.isArray(rows)) return null;
-    return rows;
-  } catch { return null; }
+
+    if (!Array.isArray(parsed.questions) || parsed.questions.length === 0) {
+      return null;
+    }
+
+    const questions = parsed.questions.map((question, index) => {
+      const options = Array.isArray(question.options)
+        ? Object.fromEntries(question.options.map((option, optionIndex) => [
+            option.letter || String.fromCharCode(65 + optionIndex),
+            option.text || option.value || ""
+          ]))
+        : question.options || {};
+
+      const correctAnswers = question.correctAnswers ||
+        question.correct_answers ||
+        question.reponses_correctes ||
+        (question.answer ? [question.answer] : []);
+
+      return {
+        id: question.id || `q-${index + 1}`,
+        question: question.question || question.enonce || `Question ${index + 1}`,
+        type: question.type === "multiple" || question.multiple === true
+          ? "multiple"
+          : "single",
+        options,
+        correctAnswers: (Array.isArray(correctAnswers)
+          ? correctAnswers
+          : [correctAnswers]
+        ).map(value => String(value).trim().toUpperCase()),
+        explanation: question.explanation || question.explication || "",
+      };
+    }).filter(question =>
+      question.question &&
+      Object.keys(question.options).length >= 2 &&
+      question.correctAnswers.length > 0
+    );
+
+    return questions.length ? { title: parsed.title || "Entraînement QCM", questions } : null;
+  } catch (error) {
+    console.warn("Format QCM non reconnu :", error);
+    return null;
+  }
 }
 
-function parseQCMResult(content) {
-  const parsed = parseStructuredResult(content, "questions");
-  if (!parsed?.length) return null;
-  const questions = parsed.map((question, index) => {
-    const options = Array.isArray(question.options)
-      ? Object.fromEntries(question.options.map((option, optionIndex) => [option.letter || String.fromCharCode(65 + optionIndex), option.text || option.value || ""]))
-      : question.options || {};
-    const typeRaw = String(question.type || "").toLowerCase();
-    const type = ["censure", "censure", "false", "find_false"].includes(typeRaw) ? "censure"
-      : ["groupage", "multiple", "grouping"].includes(typeRaw) ? "groupage" : "election";
-    const correctAnswers = question.falseAnswers || question.false_answers || question.correctAnswers || question.correct_answers || question.reponses_correctes || (question.answer ? [question.answer] : []);
-    return {
-      id: question.id || `q-${index + 1}`,
-      question: formatScientificText(question.question || question.enonce || `Question ${index + 1}`),
-      type,
-      options: Object.fromEntries(Object.entries(options).map(([k,v]) => [k, formatScientificText(v)])),
-      correctAnswers: (Array.isArray(correctAnswers) ? correctAnswers : [correctAnswers]).map(value => String(value).trim().toUpperCase()),
-      explanation: formatScientificText(question.explanation || question.explication || "")
-    };
-  }).filter(q => q.question && Object.keys(q.options).length === 4 && q.correctAnswers.length > 0);
-  if (!questions.length) return null;
-  return { title: "Entraînement QCM", questions };
-}
 
 function StudyResult({ content, kind }) {
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -362,15 +362,6 @@ function StudyResult({ content, kind }) {
 
   const flashcards = useMemo(() => {
     if (kind !== "flashcards") return [];
-
-    const structured = parseStructuredResult(content, "flashcards");
-    if (structured?.length) {
-      return structured.map((card, index) => ({
-        id: card.id ?? index,
-        question: formatScientificText(card.question || card.front || card.q || ""),
-        answer: formatScientificText(card.answer || card.back || card.a || "")
-      })).filter(card => card.question && card.answer);
-    }
 
     const lines = String(content || "")
       .replace(/\r/g, "")
@@ -384,8 +375,8 @@ function StudyResult({ content, kind }) {
       if (current?.question && current?.answer) {
         cards.push({
           id: cards.length,
-          question: formatScientificText(current.question.trim()),
-          answer: formatScientificText(current.answer.trim())
+          question: current.question.trim(),
+          answer: current.answer.trim()
         });
       }
     }
@@ -808,6 +799,7 @@ function StudyResult({ content, kind }) {
   let paragraph = [];
   let list = [];
   let listType = "";
+  let tableRows = [];
 
   const flushParagraph = () => {
     if (paragraph.length) {
@@ -831,13 +823,22 @@ function StudyResult({ content, kind }) {
     }
   };
 
+  const flushTable = () => {
+    if (tableRows.length) {
+      blocks.push({ type: "table", rows: tableRows });
+      tableRows = [];
+    }
+  };
+
   const inline = value =>
-    formatScientificText(value).split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, i) =>
+    String(value).split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g).map((part, i) =>
       part.startsWith("**") && part.endsWith("**")
         ? <strong key={i}>{part.slice(2, -2)}</strong>
-        : part.startsWith("`") && part.endsWith("`")
-          ? <code key={i}>{part.slice(1, -1)}</code>
-          : part
+        : part.startsWith("*") && part.endsWith("*")
+          ? <em key={i}>{part.slice(1, -1)}</em>
+          : part.startsWith("`") && part.endsWith("`")
+            ? <code key={i}>{part.slice(1, -1)}</code>
+            : part
     );
 
   lines.forEach(raw => {
@@ -846,8 +847,32 @@ function StudyResult({ content, kind }) {
     if (!line) {
       flushParagraph();
       flushList();
+      flushTable();
       return;
     }
+
+    // Séparateurs Markdown : ne pas les afficher comme du texte brut.
+    if (/^(---+|___+|\*\*\*+)$/.test(line)) {
+      flushParagraph();
+      flushList();
+      flushTable();
+      return;
+    }
+
+    // Tableaux Markdown : conserver les colonnes dans un conteneur défilant.
+    if (line.includes("|") && /^\|?\s*:?-{2,}/.test(line.replace(/^\|/, ""))) {
+      flushParagraph();
+      flushList();
+      return;
+    }
+    if (line.includes("|") && (tableRows.length || /^\|?.+\|.+\|?$/.test(line))) {
+      flushParagraph();
+      flushList();
+      const cells = line.replace(/^\|/, "").replace(/\|$/, "").split("|").map(cell => cell.trim());
+      if (!cells.every(cell => /^:?-{2,}:?$/.test(cell))) tableRows.push(cells);
+      return;
+    }
+    flushTable();
 
     const heading =
       line.match(/^(#{1,3})\s+(.+)$/) ||
@@ -863,19 +888,6 @@ function StudyResult({ content, kind }) {
         text: heading[2] || heading[1]
       });
 
-      return;
-    }
-
-    // Les tableaux Markdown sont conservés comme de vrais tableaux HTML.
-    if (line.startsWith("|") && line.endsWith("|")) {
-      flushParagraph();
-      flushList();
-      const cells = line.split("|").slice(1, -1).map(cell => cell.trim());
-      const isSeparator = cells.every(cell => /^:?-{3,}:?$/.test(cell.replace(/\s/g, "")));
-      if (isSeparator) return;
-      const previous = blocks[blocks.length - 1];
-      if (previous?.type === "table") previous.rows.push(cells);
-      else blocks.push({ type: "table", rows: [cells] });
       return;
     }
 
@@ -902,6 +914,7 @@ function StudyResult({ content, kind }) {
 
   flushParagraph();
   flushList();
+  flushTable();
 
   const label =
     kind === "resume"
@@ -922,10 +935,12 @@ function StudyResult({ content, kind }) {
         ) : block.type === "p" ? (
           <p key={i}>{inline(block.text)}</p>
         ) : block.type === "table" ? (
-          <div key={i} style={{overflowX:"auto", margin:"16px 0", border:"1px solid #DCE5F0", borderRadius:12}}>
-            <table style={{width:"100%", borderCollapse:"collapse", minWidth:420, fontSize:13}}>
-              <thead><tr>{(block.rows[0] || []).map((cell,j)=><th key={j} style={{textAlign:"left", padding:"12px", background:"#EAF1FF", color:"#17365D", borderBottom:"1px solid #DCE5F0"}}>{inline(cell)}</th>)}</tr></thead>
-              <tbody>{block.rows.slice(1).map((row,r)=><tr key={r}>{row.map((cell,j)=><td key={j} style={{padding:"11px 12px", verticalAlign:"top", borderBottom:"1px solid #E8EEF5", color:"#26384D"}}>{inline(cell)}</td>)}</tr>)}</tbody>
+          <div className="study-table-wrap" key={i}>
+            <table className="study-table">
+              <thead><tr>{block.rows[0]?.map((cell, j) => <th key={j}>{inline(cell)}</th>)}</tr></thead>
+              <tbody>{block.rows.slice(1).map((row, rowIndex) => (
+                <tr key={rowIndex}>{row.map((cell, j) => <td key={j}>{inline(cell)}</td>)}</tr>
+              ))}</tbody>
             </table>
           </div>
         ) : block.type === "ol" ? (
@@ -970,7 +985,7 @@ function QCMResult({ content }) {
 
     setAnswers(current => {
       const selected = current[questionIndex] || [];
-      const next = type === "election" || type === "censure"
+      const next = type === "single"
         ? [letter]
         : selected.includes(letter)
           ? selected.filter(item => item !== letter)
@@ -997,11 +1012,6 @@ function QCMResult({ content }) {
           <span className="qcm-kicker">ENTRAÎNEMENT PERSONNALISÉ</span>
           <h3>{quiz.title}</h3>
           <p>{total} questions · {total * 4} propositions à examiner</p>
-          <div style={{display:"flex",gap:7,flexWrap:"wrap",marginTop:9,fontSize:11,fontWeight:800}}>
-            <span style={{background:"#EAF1FF",color:"#1D4ED8",padding:"5px 9px",borderRadius:20}}>15 élections</span>
-            <span style={{background:"#FFF7ED",color:"#C2410C",padding:"5px 9px",borderRadius:20}}>5 censures</span>
-            <span style={{background:"#ECFDF5",color:"#047857",padding:"5px 9px",borderRadius:20}}>5 groupages</span>
-          </div>
         </div>
         <div className="qcm-score">
           <strong>{correctCount}<small>/{total}</small></strong>
@@ -1031,7 +1041,7 @@ function QCMResult({ content }) {
             <div className="qcm-card-top">
               <span className="qcm-number">QUESTION {String(index + 1).padStart(2, "0")}</span>
               <span className={`qcm-type ${question.type}`}>
-                {question.type === "censure" ? "CENSURE · Trouver la proposition fausse" : question.type === "groupage" ? "GROUPAGE · Une ou plusieurs réponses vraies" : "ÉLECTION · Une seule réponse vraie"}
+                {question.type === "multiple" ? "Plusieurs réponses" : "Une seule réponse"}
               </span>
             </div>
 
@@ -1080,7 +1090,7 @@ function QCMResult({ content }) {
                   <strong>{isCorrect ? "Excellente réponse !" : "Correction"}</strong>
                 </div>
                 <p>
-                  <b>{question.type === "censure" ? "Proposition fausse : " : "Réponse" + (question.correctAnswers.length > 1 ? "s" : "") + " correcte" + (question.correctAnswers.length > 1 ? "s" : "") + " : "}</b>
+                  <b>Réponse{question.correctAnswers.length > 1 ? "s" : ""} correcte{question.correctAnswers.length > 1 ? "s" : ""} : </b>
                   {question.correctAnswers.join(", ")}
                 </p>
                 {question.explanation && <p>{question.explanation}</p>}
@@ -2110,14 +2120,17 @@ async function telechargerCours(course) {
 
   async function lancerIA(e) {
     e.preventDefault();
-    if (!user) {
-  alert("Connecte-toi ou crée un compte pour utiliser l'Assistant IA.");
-  window.location.href = "/connexion";
-  return;
-    }
 
-    if (!aiFile) {
-      return alert("Sélectionne un document.");
+    if (!user) {
+      alert("Connecte-toi ou crée un compte pour utiliser l'Assistant IA.");
+      window.location.href = "/connexion";
+      return;
+    }
+    if (!aiFile) return alert("Sélectionne un document.");
+
+    const MAX_AI_FILE_SIZE = 50 * 1024 * 1024;
+    if (aiFile.size > MAX_AI_FILE_SIZE) {
+      return alert("Le document dépasse la limite de 50 Mo.");
     }
 
     setBusy(true);
@@ -2125,35 +2138,13 @@ async function telechargerCours(course) {
     setAiSources([]);
 
     try {
-      const {
-        data: { session },
-        error: sessionError
-      } = await supabase.auth.getSession();
-
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
       if (sessionError || !session?.access_token) {
-        alert("Connecte-toi pour utiliser l'Assistant IA.");
-        window.location.href = "/connexion";
-        return;
+        throw new Error("Session expirée. Reconnecte-toi.");
       }
 
-      // Le document part directement du navigateur vers Backblaze.
-      // Vercel ne reçoit que le nom, l'action et la clé de stockage.
-      const extension = aiFile.name.split(".").pop()?.toLowerCase();
-      const mimeTypes = {
-        pdf: "application/pdf",
-        pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        txt: "text/plain"
-      };
-      const contentType = mimeTypes[extension];
-      if (!contentType) {
-        throw new Error("Format non pris en charge. Utilise PDF, PPTX, DOCX ou TXT.");
-      }
-      if (aiFile.size > 50 * 1024 * 1024) {
-        throw new Error("Le document dépasse la limite de 50 Mo.");
-      }
-
-      const uploadResponse = await fetch("/api/storage", {
+      // 1) Demander une URL Backblaze temporaire. Le fichier ne transite pas par Vercel.
+      const storageResponse = await fetch("/api/storage", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -2162,87 +2153,64 @@ async function telechargerCours(course) {
         body: JSON.stringify({
           action: "ai-upload",
           fileName: aiFile.name,
-          contentType,
+          contentType: aiFile.type || "application/pdf",
           fileSize: aiFile.size
         })
       });
-      const uploadData = await uploadResponse.json().catch(() => ({}));
-      if (!uploadResponse.ok || !uploadData.uploadUrl || !uploadData.storageKey) {
-        throw new Error(uploadData.error || "Impossible de préparer l'envoi du document.");
+      const storageData = await storageResponse.json().catch(() => ({}));
+      if (!storageResponse.ok || !storageData.uploadUrl || !storageData.storageKey) {
+        throw new Error(storageData.error || "Impossible de préparer l'envoi vers Backblaze.");
       }
 
-      const directUpload = await fetch(uploadData.uploadUrl, {
+      // 2) Envoyer le fichier directement vers Backblaze B2.
+      const uploadResponse = await fetch(storageData.uploadUrl, {
         method: "PUT",
-        headers: { "Content-Type": contentType },
+        headers: { "Content-Type": aiFile.type || "application/pdf" },
         body: aiFile
       });
-      if (!directUpload.ok) {
-        throw new Error(`Échec de l'envoi vers Backblaze (${directUpload.status}).`);
+      if (!uploadResponse.ok) {
+        const details = await uploadResponse.text().catch(() => "");
+        throw new Error(`Échec du transfert Backblaze (${uploadResponse.status}). ${details}`);
       }
 
-      const response = await fetch("/api/ia", {
+      // 3) Envoyer uniquement les métadonnées à Vercel, jamais les 50 Mo.
+      const iaResponse = await fetch("/api/ia", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${session.access_token}`
         },
         body: JSON.stringify({
-          storageKey: uploadData.storageKey,
-          fileName: aiFile.name,
           action: aiAction,
+          storageKey: storageData.storageKey,
+          fileName: aiFile.name,
+          contentType: aiFile.type || "application/pdf",
           question: aiQuestion.trim()
         })
       });
+      const data = await iaResponse.json().catch(async () => ({
+        error: (await iaResponse.text().catch(() => "Réponse serveur illisible."))
+      }));
+      if (!iaResponse.ok) throw new Error(data.error || "Erreur pendant l'analyse IA.");
 
-      const rawResponse = await response.text();
-      let data;
-      try {
-        data = rawResponse ? JSON.parse(rawResponse) : {};
-      } catch {
-        throw new Error(rawResponse.slice(0, 300) || "Réponse invalide du serveur IA.");
-      }
-
-      if (!response.ok) {
-        throw new Error(
-          data.error || "Erreur pendant l'analyse."
-        );
-      }
-
-      const result =
-        data.resultat ||
-        data.result ||
-        data.reponse ||
-        data.text ||
-        data.contenu ||
-        JSON.stringify(data);
-
+      const result = data.resultat || data.result || data.reponse || data.text || data.contenu || JSON.stringify(data);
       setAiResult(result);
       setAiResultAction(aiAction);
       setAiSources(Array.isArray(data.sources) ? data.sources : []);
 
       if (user?.id) {
-        const { error } = await supabase
-          .from("resultats")
-          .insert({
-            user_id: user.id,
-            titre: aiFile.name,
-            type: aiAction,
-            resultat: result
-          });
-
-        if (error) throw error;
-
-        await chargerDonnees();
+        const { error } = await supabase.from("resultats").insert({
+          user_id: user.id,
+          titre: aiFile.name,
+          type: aiAction,
+          resultat: result
+        });
+        if (error) console.error("Enregistrement du résultat impossible :", error);
+        else await chargerDonnees();
       }
-
     } catch (error) {
-      console.error(error);
-
-      alert(
-        error.message ||
-        "Erreur pendant la préparation du contenu."
-      );
-
+      console.error("Erreur Assistant IA :", error);
+      alert(error.message || "Une erreur est survenue pendant l'analyse.");
     } finally {
       setBusy(false);
     }
@@ -3432,7 +3400,7 @@ async function telechargerCours(course) {
 
                       <input
                       type="file"
-                      accept=".pdf,.pptx,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                      accept=".pdf,.ppt,.pptx,.doc,.docx,.txt,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
                         hidden
                         onChange={e => {
                           setAiFile(e.target.files?.[0] || null);
@@ -5005,7 +4973,14 @@ onChange={e => {
         .result-header h2 { font-size: 18px; margin: 0; }
 
 
-        .study-result { margin-top:15px; padding:22px; border:1px solid #E2E8F0; border-radius:15px; background:#F8FAFC; color:#334155; font-size:14px; line-height:1.8; overflow-wrap:anywhere; }
+        .study-result { box-sizing:border-box; width:100%; min-width:0; max-width:100%; margin-top:15px; padding:22px; border:1px solid #E2E8F0; border-radius:15px; background:#F8FAFC; color:#334155; font-size:14px; line-height:1.8; overflow-wrap:anywhere; word-break:normal; }
+        .study-result * { max-width:100%; box-sizing:border-box; }
+        .study-result p,.study-result li,.study-result h2,.study-result h3 { overflow-wrap:anywhere; word-break:normal; }
+        .study-table-wrap { width:100%; max-width:100%; margin:12px 0 18px; overflow-x:auto; -webkit-overflow-scrolling:touch; border:1px solid #DCE5F0; border-radius:10px; }
+        .study-table { width:100%; min-width:460px; border-collapse:collapse; font-size:12px; line-height:1.55; }
+        .study-table th,.study-table td { padding:10px 12px; border-bottom:1px solid #E2E8F0; border-right:1px solid #E2E8F0; text-align:left; vertical-align:top; overflow-wrap:anywhere; }
+        .study-table th { background:#EAF1FF; color:#1D4ED8; font-weight:800; }
+        .study-table tr:last-child td { border-bottom:0; }
         .study-result-label { display:inline-block; margin-bottom:15px; padding:5px 9px; border-radius:7px; background:#E8F1FF; color:#2563EB; font-size:9px; font-weight:900; letter-spacing:1px; }
         .study-result h2 { margin:18px 0 10px; color:#17345A; font-size:20px; line-height:1.35; }
         .study-result h3 { margin:17px 0 8px; color:#2563EB; font-size:16px; line-height:1.4; }
@@ -5027,7 +5002,10 @@ onChange={e => {
         .dark-mode .study-result h3 { color:#7CB7FF; }
         .dark-mode .study-result-label { background:#243D5C; color:#93C5FD; }
         .dark-mode .study-result code { background:#334155; }
-        @media(max-width:600px) { .study-result { padding:16px; font-size:13px; } .study-result h2 { font-size:18px; } .study-result h3 { font-size:15px; } }
+        .dark-mode .study-table-wrap { border-color:#334155; }
+        .dark-mode .study-table th { background:#243D5C; color:#BFDBFE; }
+        .dark-mode .study-table td,.dark-mode .study-table th { border-color:#334155; }
+        @media(max-width:600px) { .study-result { width:100%; max-width:100%; min-width:0; padding:16px; font-size:13px; } .study-result h2 { font-size:18px; } .study-result h3 { font-size:15px; } .study-table { font-size:11px; } .study-table th,.study-table td { padding:8px; } }
 
         .result-content {
           white-space: pre-wrap;
@@ -5700,4 +5678,4 @@ onChange={e => {
 
     </main>
   );
-}
+    }
