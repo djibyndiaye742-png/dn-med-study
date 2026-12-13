@@ -54,8 +54,8 @@ Réponds UNIQUEMENT avec un JSON valide, sans Markdown ni texte autour, selon ce
     }
   ]
 }
-Pour une censure, type="censure", falseAnswers contient exactement une lettre et correctAnswers contient cette même lettre. Pour une élection, correctAnswers contient exactement une lettre et falseAnswers est vide. Pour un groupage, correctAnswers contient toutes les lettres vraies et falseAnswers est vide. Le tableau questions doit contenir exactement 25 objets.`
-
+Pour une censure, type="censure", falseAnswers contient exactement une lettre et correctAnswers contient cette même lettre. Pour une élection, correctAnswers contient exactement une lettre et falseAnswers est vide. Pour un groupage, correctAnswers contient toutes les lettres vraies et falseAnswers est vide. Le tableau questions doit contenir exactement 25 objets.`,
+  
   flashcards: `Tu es un enseignant de médecine et un concepteur de cartes de mémorisation.
 Crée exactement 20 flashcards à partir du document fourni.
 Chaque carte doit contenir une question courte, précise et autonome, puis une réponse claire, exacte et suffisamment explicative pour apprendre réellement la notion.
@@ -64,7 +64,7 @@ Couvre les définitions, mécanismes, classifications, signes, formules et pièg
 Le document reste la référence et ne doit pas être contredit.
 Réponds UNIQUEMENT en JSON valide, sans Markdown ni texte avant/après, sous cette forme exacte :
 {"title":"Flashcards - [thème]","flashcards":[{"id":1,"question":"Question précise","answer":"Réponse claire et pédagogique"}]}
-Fournis exactement 20 cartes.`
+Fournis exactement 20 cartes.`,
 
   professeur: `Tu es un professeur universitaire de médecine, pédagogue et rigoureux.
 Ta mission est de transformer le document fourni en un véritable cours magistral progressif, fidèle au document et adapté à un étudiant en médecine.
