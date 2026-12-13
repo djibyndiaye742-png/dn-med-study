@@ -30,38 +30,41 @@ Fidélité scientifique : le document reste la référence. Si une information e
 Le résultat doit être directement lisible, sans préambule sur ta méthode et sans conclusion répétitive.`,
 
   qcm: `Tu es un enseignant de médecine universitaire et un concepteur de QCM exigeant.
-À partir du document fourni, crée exactement 15 questions de niveau deuxième année de médecine.
-Chaque question comporte exactement 4 propositions A, B, C et D.
-Certaines questions peuvent avoir une seule bonne réponse, d'autres plusieurs. Indique le type avec "single" ou "multiple".
-Les propositions doivent être plausibles, précises, non ambiguës et tester la compréhension du cours, pas seulement la mémorisation.
-Pour chaque question, donne les lettres exactes des bonnes réponses et une explication pédagogique qui justifie la réponse et, si utile, explique les pièges des autres propositions.
-Le document est la référence principale : ne fabrique pas de faits qui contredisent son contenu.
-Réponds UNIQUEMENT avec un objet JSON valide, sans Markdown, sans bloc de code et sans texte avant ou après, selon cette structure exacte :
+À partir du document fourni, crée EXACTEMENT 25 questions, réparties STRICTEMENT ainsi :
+- QUESTIONS 1 À 15 : ÉLECTION. Chaque question comporte exactement UNE bonne réponse. Type JSON : "election". L'étudiant choisit la seule proposition vraie.
+- QUESTIONS 16 À 20 : CENSURE. Chaque question comporte exactement UNE proposition fausse parmi quatre propositions. Type JSON : "censure". L'étudiant doit identifier la proposition fausse. Place sa lettre dans falseAnswers (et aussi dans correctAnswers pour compatibilité).
+- QUESTIONS 21 À 25 : GROUPAGE. Chaque question comporte quatre propositions indépendantes ; une ou plusieurs peuvent être vraies. Type JSON : "groupage". L'étudiant doit sélectionner toutes les propositions vraies.
+Chaque question comporte exactement quatre propositions A, B, C et D.
+Respecte l'ordre des catégories : 15 élections, puis 5 censures, puis 5 groupages. Ne remplace aucune catégorie et ne réduis jamais le nombre de questions.
+Les questions doivent être précises, plausibles, non ambiguës, de niveau médecine, et couvrir équitablement les notions importantes du document. Évite les répétitions. Les explications doivent justifier les réponses et signaler les pièges utiles.
+Écriture scientifique obligatoire : utilise directement les caractères Unicode Na⁺, K⁺, Ca²⁺, Cl⁻, H₂O, CO₂, α, β, Δ, μ, →, ⇌, ↑ et ↓. N'écris aucune commande LaTeX brute (\alpha, \rightarrow, \mathrm, $, \( ou \[).
+Le document est la référence principale ; n'invente pas de faits.
+Réponds UNIQUEMENT avec un JSON valide, sans Markdown ni texte autour, selon cette structure :
 {
-  "title": "QCM - [titre court du thème]",
+  "title": "QCM - [titre du thème]",
   "questions": [
     {
       "id": 1,
-      "type": "single",
-      "question": "Énoncé complet de la question",
-      "options": {
-        "A": "Proposition A",
-        "B": "Proposition B",
-        "C": "Proposition C",
-        "D": "Proposition D"
-      },
+      "type": "election",
+      "question": "Énoncé",
+      "options": {"A": "...", "B": "...", "C": "...", "D": "..."},
       "correctAnswers": ["A"],
-      "explanation": "Explication pédagogique claire."
+      "falseAnswers": [],
+      "explanation": "Explication claire"
     }
   ]
 }
-Respecte exactement cette structure pour les 15 questions. Les correctAnswers doivent contenir uniquement A, B, C ou D.`,
+Pour une censure, type="censure", falseAnswers contient exactement une lettre et correctAnswers contient cette même lettre. Pour une élection, correctAnswers contient exactement une lettre et falseAnswers est vide. Pour un groupage, correctAnswers contient toutes les lettres vraies et falseAnswers est vide. Le tableau questions doit contenir exactement 25 objets.`
 
-  flashcards: `Crée 20 flashcards médicales à partir du document.
-Chaque carte contient une question précise et une réponse claire.
-Privilégie les définitions, mécanismes, classifications et notions essentielles.
-Explique les notions suffisamment pour faciliter la mémorisation.
-Le document reste la référence : ne contredis pas son contenu. Si tu ajoutes un complément indispensable, signale-le comme « Complément pédagogique ».`,
+  flashcards: `Tu es un enseignant de médecine et un concepteur de cartes de mémorisation.
+Crée exactement 20 flashcards à partir du document fourni.
+Chaque carte doit contenir une question courte, précise et autonome, puis une réponse claire, exacte et suffisamment explicative pour apprendre réellement la notion.
+Couvre les définitions, mécanismes, classifications, signes, formules et pièges importants. Évite les doublons et les réponses trop vagues.
+Écriture scientifique obligatoire : vrais caractères Unicode (Na⁺, K⁺, Ca²⁺, H₂O, CO₂, α, β, μ, →, ↑, ↓). N'affiche jamais de commandes LaTeX brutes ni de code.
+Le document reste la référence et ne doit pas être contredit.
+Réponds UNIQUEMENT en JSON valide, sans Markdown ni texte avant/après, sous cette forme exacte :
+{"title":"Flashcards - [thème]","flashcards":[{"id":1,"question":"Question précise","answer":"Réponse claire et pédagogique"}]}
+Fournis exactement 20 cartes.`
 
   professeur: `Tu es un professeur universitaire de médecine, pédagogue et rigoureux.
 Ta mission est de transformer le document fourni en un véritable cours magistral progressif, fidèle au document et adapté à un étudiant en médecine.
@@ -133,6 +136,32 @@ async function extractDocumentText(buffer, extension) {
     textConfig: { preserveLayout: false, renderNotes: true }
   });
   return cleanText(converted?.value ?? converted);
+}
+
+
+function validateQcmStructure(text) {
+  try {
+    const cleaned = String(text || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    const parsed = JSON.parse(start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned);
+    const questions = parsed.questions;
+    if (!Array.isArray(questions) || questions.length !== 25) return false;
+    const counts = { election: 0, censure: 0, groupage: 0 };
+    for (const question of questions) {
+      const type = String(question.type || "").toLowerCase();
+      if (!(type in counts)) return false;
+      counts[type] += 1;
+      const options = question.options;
+      if (!options || Object.keys(options).length !== 4) return false;
+      const answers = type === "censure" ? (question.falseAnswers || question.correctAnswers) : question.correctAnswers;
+      if (!Array.isArray(answers) || !answers.length) return false;
+      if (type === "election" && answers.length !== 1) return false;
+      if (type === "censure" && answers.length !== 1) return false;
+      if (answers.some(letter => !["A", "B", "C", "D"].includes(String(letter).toUpperCase()))) return false;
+    }
+    return counts.election === 15 && counts.censure === 5 && counts.groupage === 5;
+  } catch { return false; }
 }
 
 function extraireSources(candidate) {
@@ -226,7 +255,7 @@ export async function POST(request) {
       contents: [{ parts: [{ text: fullPrompt }] }],
       generationConfig: {
         temperature: action === "chat" ? 0.65 : action === "qcm" ? 0.35 : action === "professeur" ? 0.25 : 0.4,
-        maxOutputTokens: action === "professeur" ? 16000 : 8192
+        maxOutputTokens: action === "professeur" || action === "qcm" ? 16000 : action === "flashcards" ? 9000 : 8192
       }
     };
     if (action === "chat") body.tools = [{ googleSearch: {} }];
@@ -234,7 +263,7 @@ export async function POST(request) {
     let lastError = null;
     for (const model of MODELS) {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 25000);
+      const timeout = setTimeout(() => controller.abort(), model === MODELS[0] ? 42000 : 12000);
       try {
         const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
           method: "POST",
@@ -249,6 +278,11 @@ export async function POST(request) {
         if (response.ok) {
           const result = data.candidates?.[0]?.content?.parts?.map(part => part.text || "").join("\n").trim();
           if (!result) return jsonError("Gemini n'a retourné aucun texte. Réessaie avec un document plus court.", 502);
+          if (action === "qcm" && !validateQcmStructure(result)) {
+            lastError = "Le QCM généré ne respecte pas les 25 questions demandées (15 élections, 5 censures et 5 groupages).";
+            body.contents[0].parts[0].text += "\n\nIMPORTANT : ta réponse précédente ne respectait pas le format. Recommence entièrement et vérifie avant de répondre : exactement 25 questions, avec exactement 15 type election, 5 type censure et 5 type groupage, 4 options A-D par question. Retourne uniquement le JSON demandé.";
+            continue;
+          }
           return NextResponse.json({ resultat: result, model, sources: action === "chat" ? extraireSources(data.candidates?.[0]) : [], truncated });
         }
         lastError = data.error?.message || `Erreur Gemini HTTP ${response.status}`;
