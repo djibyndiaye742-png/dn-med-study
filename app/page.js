@@ -2086,6 +2086,15 @@ async function telechargerCours(course) {
       return alert("Sélectionne un document.");
     }
 
+    const formatsIA = ["pdf", "pptx", "docx", "txt"];
+    const extensionIA = aiFile.name.split(".").pop()?.toLowerCase();
+    if (!formatsIA.includes(extensionIA)) {
+      return alert("Format non pris en charge. Utilise PDF, PPTX, DOCX ou TXT. Convertis les anciens fichiers PPT et DOC.");
+    }
+    if (aiFile.size > 4 * 1024 * 1024) {
+      return alert("Document trop volumineux. La limite est de 4 Mo. Compresse-le ou exporte-le en PDF allégé.");
+    }
+
     setBusy(true);
     setAiResult("");
     setAiSources([]);
@@ -2119,12 +2128,21 @@ const response = await fetch("/api/ia", {
   body: formData
 });
 
-      const data = await response.json();
+      const responseText = await response.text();
+      let data;
+      try {
+        data = responseText ? JSON.parse(responseText) : {};
+      } catch {
+        const extrait = responseText.slice(0, 220).replace(/\s+/g, " ");
+        throw new Error(
+          response.status === 413
+            ? "Document trop volumineux pour le serveur. Réduis-le à moins de 4 Mo."
+            : `Le serveur a renvoyé une réponse inattendue (HTTP ${response.status}). ${extrait}`
+        );
+      }
 
       if (!response.ok) {
-        throw new Error(
-          data.error || "Erreur pendant l'analyse."
-        );
+        throw new Error(data.error || data.details || `Erreur serveur HTTP ${response.status}.`);
       }
 
       const result =
@@ -3346,12 +3364,12 @@ const response = await fetch("/api/ia", {
                       </strong>
 
                       <span>
-                      Formats acceptés : PDF, PPT, PPTX, DOC, DOCX et TXT.
+                      Formats acceptés : PDF, PPTX, DOCX et TXT (4 Mo maximum).
                       </span>
 
                       <input
                       type="file"
-                      accept=".pdf,.ppt,.pptx,.doc,.docx,.txt,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                      accept=".pdf,.pptx,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
                         hidden
                         onChange={e => {
                           setAiFile(e.target.files?.[0] || null);
