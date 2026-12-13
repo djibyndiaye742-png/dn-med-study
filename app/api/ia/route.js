@@ -47,7 +47,7 @@ Réponds UNIQUEMENT avec un JSON valide, sans Markdown ni texte autour, selon ce
     }
   ]
 }
-Pour une censure, type="censure", falseAnswers contient exactement une lettre et correctAnswers contient cette même lettre. Pour une élection, correctAnswers contient exactement une lettre et falseAnswers est vide. Pour un groupage, correctAnswers contient toutes les lettres vraies et falseAnswers est vide. Le tableau questions doit contenir exactement 25 objets.`
+Pour une censure, type="censure", falseAnswers contient exactement une lettre et correctAnswers contient cette même lettre. Pour une élection, correctAnswers contient exactement une lettre et falseAnswers est vide. Pour un groupage, correctAnswers contient toutes les lettres vraies et falseAnswers est vide. Le tableau questions doit contenir exactement 25 objets.`,
 
   flashcards: `Tu es un enseignant de médecine et un concepteur de cartes de mémorisation.
 Crée exactement 20 flashcards à partir du document fourni.
