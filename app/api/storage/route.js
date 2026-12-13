@@ -201,7 +201,7 @@ if (!response.ok) {
 
 throw new Error(
 
-data.message || data.code || Erreur Backblaze (${response.status}).
+data.message || data.code || `Erreur Backblaze (${response.status}).`
 
 );
 
