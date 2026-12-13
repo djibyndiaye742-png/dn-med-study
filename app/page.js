@@ -293,66 +293,66 @@ function Modal({ title, children, onClose }) {
 }
 
 
-function parseQCMResult(content) {
+function formatScientificText(value) {
+  let text = String(value ?? "");
+  const commands = {
+    "\\alpha": "α", "\\beta": "β", "\\gamma": "γ", "\\mu": "μ",
+    "\\Delta": "Δ", "\\delta": "δ", "\\rightarrow": "→", "\\to": "→",
+    "\\leftrightarrow": "↔", "\\rightleftharpoons": "⇌", "\\uparrow": "↑",
+    "\\downarrow": "↓", "\\times": "×", "\\pm": "±", "\\leq": "≤",
+    "\\geq": "≥", "\\neq": "≠", "\\approx": "≈", "\\infty": "∞",
+    "\\degree": "°", "\\%": "%"
+  };
+  for (const [from, to] of Object.entries(commands)) text = text.split(from).join(to);
+  text = text.replace(/\\(?:mathrm|text|mathbf|mathit)\{([^{}]*)\}/g, "$1");
+  const sub = {"0":"₀","1":"₁","2":"₂","3":"₃","4":"₄","5":"₅","6":"₆","7":"₇","8":"₈","9":"₉","+":"₊","-":"₋","=":"₌","(":"₍",")":"₎","i":"ᵢ","n":"ₙ"};
+  const sup = {"0":"⁰","1":"¹","2":"²","3":"³","4":"⁴","5":"⁵","6":"⁶","7":"⁷","8":"⁸","9":"⁹","+":"⁺","-":"⁻","=":"⁼","(":"⁽",")":"⁾","i":"ⁱ","n":"ⁿ"};
+  text = text.replace(/_\{([^{}]+)\}|_([A-Za-z0-9+-])/g, (_, a, b) => [...(a || b)].map(c => sub[c] || c).join(""));
+  text = text.replace(/\^\{([^{}]+)\}|\^([A-Za-z0-9+-])/g, (_, a, b) => [...(a || b)].map(c => sup[c] || c).join(""));
+  return text.replace(/\\\(|\\\)|\\\[|\\\]|\$\$?/g, "").replace(/\\\\/g, " ").replace(/\s{2,}/g, " ").trim();
+}
+
+function parseStructuredResult(content, key) {
   if (!content) return null;
-
   try {
-    let raw = String(content).trim();
-    raw = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
-
+    let raw = String(content).trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
     let parsed;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
+    try { parsed = JSON.parse(raw); }
+    catch {
       const start = raw.indexOf("{");
       const end = raw.lastIndexOf("}");
       if (start < 0 || end <= start) return null;
       parsed = JSON.parse(raw.slice(start, end + 1));
     }
-
-    if (!Array.isArray(parsed.questions) || parsed.questions.length === 0) {
-      return null;
-    }
-
-    const questions = parsed.questions.map((question, index) => {
-      const options = Array.isArray(question.options)
-        ? Object.fromEntries(question.options.map((option, optionIndex) => [
-            option.letter || String.fromCharCode(65 + optionIndex),
-            option.text || option.value || ""
-          ]))
-        : question.options || {};
-
-      const correctAnswers = question.correctAnswers ||
-        question.correct_answers ||
-        question.reponses_correctes ||
-        (question.answer ? [question.answer] : []);
-
-      return {
-        id: question.id || `q-${index + 1}`,
-        question: question.question || question.enonce || `Question ${index + 1}`,
-        type: question.type === "multiple" || question.multiple === true
-          ? "multiple"
-          : "single",
-        options,
-        correctAnswers: (Array.isArray(correctAnswers)
-          ? correctAnswers
-          : [correctAnswers]
-        ).map(value => String(value).trim().toUpperCase()),
-        explanation: question.explanation || question.explication || "",
-      };
-    }).filter(question =>
-      question.question &&
-      Object.keys(question.options).length >= 2 &&
-      question.correctAnswers.length > 0
-    );
-
-    return questions.length ? { title: parsed.title || "Entraînement QCM", questions } : null;
-  } catch (error) {
-    console.warn("Format QCM non reconnu :", error);
-    return null;
-  }
+    const rows = parsed[key] || parsed.questions || parsed.cards || parsed.flashcards;
+    if (!Array.isArray(rows)) return null;
+    return rows;
+  } catch { return null; }
 }
 
+function parseQCMResult(content) {
+  const parsed = parseStructuredResult(content, "questions");
+  if (!parsed?.length) return null;
+  const questions = parsed.map((question, index) => {
+    const options = Array.isArray(question.options)
+      ? Object.fromEntries(question.options.map((option, optionIndex) => [option.letter || String.fromCharCode(65 + optionIndex), option.text || option.value || ""]))
+      : question.options || {};
+    const typeRaw = String(question.type || "").toLowerCase();
+    const type = ["censure", "censure", "false", "find_false"].includes(typeRaw) ? "censure"
+      : ["groupage", "multiple", "grouping"].includes(typeRaw) ? "groupage" : "election";
+    const correctAnswers = question.falseAnswers || question.false_answers || question.correctAnswers || question.correct_answers || question.reponses_correctes || (question.answer ? [question.answer] : []);
+    return {
+      id: question.id || `q-${index + 1}`,
+      question: formatScientificText(question.question || question.enonce || `Question ${index + 1}`),
+      type,
+      options: Object.fromEntries(Object.entries(options).map(([k,v]) => [k, formatScientificText(v)])),
+      correctAnswers: (Array.isArray(correctAnswers) ? correctAnswers : [correctAnswers]).map(value => String(value).trim().toUpperCase()),
+      explanation: formatScientificText(question.explanation || question.explication || "")
+    };
+  }).filter(q => q.question && Object.keys(q.options).length === 4 && q.correctAnswers.length > 0);
+  if (!questions.length) return null;
+  return { title: "Entraînement QCM", questions };
+}
 
 function StudyResult({ content, kind }) {
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -362,6 +362,15 @@ function StudyResult({ content, kind }) {
 
   const flashcards = useMemo(() => {
     if (kind !== "flashcards") return [];
+
+    const structured = parseStructuredResult(content, "flashcards");
+    if (structured?.length) {
+      return structured.map((card, index) => ({
+        id: card.id ?? index,
+        question: formatScientificText(card.question || card.front || card.q || ""),
+        answer: formatScientificText(card.answer || card.back || card.a || "")
+      })).filter(card => card.question && card.answer);
+    }
 
     const lines = String(content || "")
       .replace(/\r/g, "")
@@ -375,8 +384,8 @@ function StudyResult({ content, kind }) {
       if (current?.question && current?.answer) {
         cards.push({
           id: cards.length,
-          question: current.question.trim(),
-          answer: current.answer.trim()
+          question: formatScientificText(current.question.trim()),
+          answer: formatScientificText(current.answer.trim())
         });
       }
     }
@@ -823,7 +832,7 @@ function StudyResult({ content, kind }) {
   };
 
   const inline = value =>
-    value.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, i) =>
+    formatScientificText(value).split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, i) =>
       part.startsWith("**") && part.endsWith("**")
         ? <strong key={i}>{part.slice(2, -2)}</strong>
         : part.startsWith("`") && part.endsWith("`")
@@ -854,6 +863,19 @@ function StudyResult({ content, kind }) {
         text: heading[2] || heading[1]
       });
 
+      return;
+    }
+
+    // Les tableaux Markdown sont conservés comme de vrais tableaux HTML.
+    if (line.startsWith("|") && line.endsWith("|")) {
+      flushParagraph();
+      flushList();
+      const cells = line.split("|").slice(1, -1).map(cell => cell.trim());
+      const isSeparator = cells.every(cell => /^:?-{3,}:?$/.test(cell.replace(/\s/g, "")));
+      if (isSeparator) return;
+      const previous = blocks[blocks.length - 1];
+      if (previous?.type === "table") previous.rows.push(cells);
+      else blocks.push({ type: "table", rows: [cells] });
       return;
     }
 
@@ -899,6 +921,13 @@ function StudyResult({ content, kind }) {
             : <h3 key={i}>{inline(block.text)}</h3>
         ) : block.type === "p" ? (
           <p key={i}>{inline(block.text)}</p>
+        ) : block.type === "table" ? (
+          <div key={i} style={{overflowX:"auto", margin:"16px 0", border:"1px solid #DCE5F0", borderRadius:12}}>
+            <table style={{width:"100%", borderCollapse:"collapse", minWidth:420, fontSize:13}}>
+              <thead><tr>{(block.rows[0] || []).map((cell,j)=><th key={j} style={{textAlign:"left", padding:"12px", background:"#EAF1FF", color:"#17365D", borderBottom:"1px solid #DCE5F0"}}>{inline(cell)}</th>)}</tr></thead>
+              <tbody>{block.rows.slice(1).map((row,r)=><tr key={r}>{row.map((cell,j)=><td key={j} style={{padding:"11px 12px", verticalAlign:"top", borderBottom:"1px solid #E8EEF5", color:"#26384D"}}>{inline(cell)}</td>)}</tr>)}</tbody>
+            </table>
+          </div>
         ) : block.type === "ol" ? (
           <ol key={i}>
             {block.items.map((item, j) => (
@@ -941,7 +970,7 @@ function QCMResult({ content }) {
 
     setAnswers(current => {
       const selected = current[questionIndex] || [];
-      const next = type === "single"
+      const next = type === "election" || type === "censure"
         ? [letter]
         : selected.includes(letter)
           ? selected.filter(item => item !== letter)
@@ -968,6 +997,11 @@ function QCMResult({ content }) {
           <span className="qcm-kicker">ENTRAÎNEMENT PERSONNALISÉ</span>
           <h3>{quiz.title}</h3>
           <p>{total} questions · {total * 4} propositions à examiner</p>
+          <div style={{display:"flex",gap:7,flexWrap:"wrap",marginTop:9,fontSize:11,fontWeight:800}}>
+            <span style={{background:"#EAF1FF",color:"#1D4ED8",padding:"5px 9px",borderRadius:20}}>15 élections</span>
+            <span style={{background:"#FFF7ED",color:"#C2410C",padding:"5px 9px",borderRadius:20}}>5 censures</span>
+            <span style={{background:"#ECFDF5",color:"#047857",padding:"5px 9px",borderRadius:20}}>5 groupages</span>
+          </div>
         </div>
         <div className="qcm-score">
           <strong>{correctCount}<small>/{total}</small></strong>
@@ -997,7 +1031,7 @@ function QCMResult({ content }) {
             <div className="qcm-card-top">
               <span className="qcm-number">QUESTION {String(index + 1).padStart(2, "0")}</span>
               <span className={`qcm-type ${question.type}`}>
-                {question.type === "multiple" ? "Plusieurs réponses" : "Une seule réponse"}
+                {question.type === "censure" ? "CENSURE · Trouver la proposition fausse" : question.type === "groupage" ? "GROUPAGE · Une ou plusieurs réponses vraies" : "ÉLECTION · Une seule réponse vraie"}
               </span>
             </div>
 
@@ -1046,7 +1080,7 @@ function QCMResult({ content }) {
                   <strong>{isCorrect ? "Excellente réponse !" : "Correction"}</strong>
                 </div>
                 <p>
-                  <b>Réponse{question.correctAnswers.length > 1 ? "s" : ""} correcte{question.correctAnswers.length > 1 ? "s" : ""} : </b>
+                  <b>{question.type === "censure" ? "Proposition fausse : " : "Réponse" + (question.correctAnswers.length > 1 ? "s" : "") + " correcte" + (question.correctAnswers.length > 1 ? "s" : "") + " : "}</b>
                   {question.correctAnswers.join(", ")}
                 </p>
                 {question.explanation && <p>{question.explanation}</p>}
