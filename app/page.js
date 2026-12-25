@@ -1315,8 +1315,245 @@ function QCMResult({ content }) {
           </div>
 
           <div>
-            <strong>Entraînement terminé</strong>
+function QCMResult({ content }) {
+  const quiz = useMemo(() => parseQCMResult(content), [content]);
+  const [answers, setAnswers] = useState({});
+  const [verified, setVerified] = useState({});
 
+  if (!quiz) {
+    return <div className="result-content">{content}</div>;
+  }
+
+  const total = quiz.questions.length;
+  const verifiedCount = Object.keys(verified).length;
+
+  const correctCount = quiz.questions.filter((question, index) => {
+    if (!verified[index]) return false;
+
+    const selected = answers[index] || [];
+
+    return selected.length === question.correctAnswers.length &&
+      selected.every(answer =>
+        question.correctAnswers.includes(answer)
+      );
+  }).length;
+
+  const progress = total
+    ? Math.round((verifiedCount / total) * 100)
+    : 0;
+
+  function toggleAnswer(questionIndex, letter, type) {
+    if (verified[questionIndex]) return;
+
+    setAnswers(current => {
+      const selected = current[questionIndex] || [];
+
+      const next = type === "multiple"
+        ? selected.includes(letter)
+          ? selected.filter(item => item !== letter)
+          : [...selected, letter]
+        : [letter];
+
+      return {
+        ...current,
+        [questionIndex]: next
+      };
+    });
+  }
+
+  function verifyAnswer(questionIndex) {
+    const question = quiz.questions[questionIndex];
+    const selected = answers[questionIndex] || [];
+
+    // Un groupage peut être validé sans cocher de proposition.
+    if (question.type !== "multiple" && !selected.length) {
+      return;
+    }
+
+    setVerified(current => ({
+      ...current,
+      [questionIndex]: true
+    }));
+  }
+
+  function resetQuiz() {
+    setAnswers({});
+    setVerified({});
+  }
+
+  return (
+    <div className="qcm-experience">
+      <div className="qcm-summary">
+        <div>
+          <span className="qcm-kicker">
+            ENTRAÎNEMENT PERSONNALISÉ
+          </span>
+          <h3>{quiz.title}</h3>
+          <p>{total} questions</p>
+        </div>
+
+        <div className="qcm-score">
+          <strong>{correctCount}<small>/{total}</small></strong>
+          <span>Bonnes réponses</span>
+        </div>
+      </div>
+
+      <div className="qcm-progress">
+        <div className="qcm-progress-label">
+          <span>Progression</span>
+          <strong>{verifiedCount}/{total} corrigées</strong>
+        </div>
+
+        <div className="qcm-progress-track">
+          <div
+            className="qcm-progress-fill"
+            style={{ width: `${progress}%` }}
+          />
+        </div>
+      </div>
+
+      {quiz.questions.map((question, index) => {
+        const selected = answers[index] || [];
+        const isVerified = Boolean(verified[index]);
+
+        const isMultiple = question.type === "multiple";
+
+        const isCorrect =
+          selected.length === question.correctAnswers.length &&
+          selected.every(answer =>
+            question.correctAnswers.includes(answer)
+          );
+
+        const letters = Object.keys(question.options).sort();
+
+        return (
+          <article
+            className={`qcm-card ${
+              isVerified
+                ? isCorrect
+                  ? "qcm-card-correct"
+                  : "qcm-card-wrong"
+                : ""
+            }`}
+            key={question.id}
+          >
+            <div className="qcm-card-top">
+              <span className="qcm-number">
+                QUESTION {String(index + 1).padStart(2, "0")}
+              </span>
+
+              <span className={`qcm-type ${question.type}`}>
+                {isMultiple
+                  ? "Groupage"
+                  : "Une seule réponse"}
+              </span>
+            </div>
+
+            <h4 className="qcm-question">
+              {question.question}
+            </h4>
+
+            <div className="qcm-options">
+              {letters.map(letter => {
+                const chosen = selected.includes(letter);
+                const correct =
+                  question.correctAnswers.includes(letter);
+
+                let stateClass = chosen ? "chosen" : "";
+
+                if (isVerified && correct) {
+                  stateClass = "option-correct";
+                } else if (isVerified && chosen && !correct) {
+                  stateClass = "option-wrong";
+                }
+
+                return (
+                  <button
+                    type="button"
+                    key={letter}
+                    className={`qcm-option ${stateClass}`}
+                    onClick={() =>
+                      toggleAnswer(index, letter, question.type)
+                    }
+                    disabled={isVerified}
+                    aria-pressed={chosen}
+                  >
+                    <span className="qcm-letter">
+                      {letter}
+                    </span>
+
+                    <span className="qcm-option-text">
+                      {question.options[letter]}
+                    </span>
+
+                    {isVerified && correct && (
+                      <CheckCircle2
+                        size={19}
+                        className="qcm-option-icon"
+                      />
+                    )}
+
+                    {isVerified && chosen && !correct && (
+                      <X
+                        size={19}
+                        className="qcm-option-icon"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {!isVerified ? (
+              <button
+                type="button"
+                className="qcm-correct-button"
+                onClick={() => verifyAnswer(index)}
+                disabled={!isMultiple && selected.length === 0}
+              >
+                Vérifier ma réponse
+                <ChevronRight size={17} />
+              </button>
+            ) : (
+              <div className={`qcm-explanation ${
+                isCorrect ? "success" : "error"
+              }`}>
+                <div className="qcm-explanation-title">
+                  {isCorrect
+                    ? <CheckCircle2 size={19} />
+                    : <Brain size={19} />}
+
+                  <strong>
+                    {isCorrect
+                      ? "Excellente réponse !"
+                      : "Correction"}
+                  </strong>
+                </div>
+
+                <p>
+                  <b>Réponses correctes : </b>
+                  {question.correctAnswers.length
+                    ? question.correctAnswers.join(", ")
+                    : "Aucune proposition"}
+                </p>
+
+                {question.explanation && (
+                  <p>{question.explanation}</p>
+                )}
+              </div>
+            )}
+          </article>
+        );
+      })}
+
+      {verifiedCount === total && (
+        <div className="qcm-final-result">
+          <div className="qcm-final-icon">
+            <GraduationCap size={27} />
+          </div>
+
+          <div>
+            <strong>Entraînement terminé</strong>
             <p>
               Tu as obtenu {correctCount} bonne
               {correctCount > 1 ? "s" : ""} réponse
