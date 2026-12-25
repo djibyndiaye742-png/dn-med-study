@@ -121,13 +121,25 @@ async function streamToBuffer(body) {
 }
 
 async function extractDocumentText(buffer, extension) {
-  if (extension === "txt") return cleanText(buffer.toString("utf8"));
-  // Les PDF, DOCX et PPTX sont détectés automatiquement à partir de leur contenu.
-  const ast = await OfficeParser.parseOffice(buffer);
+  const fileType = extension.toLowerCase().replace(/^\./, "");
+
+  if (fileType === "txt") {
+    return cleanText(buffer.toString("utf8"));
+  }
+
+  // Préciser le format pour éviter l'échec de détection
+  const ast = await OfficeParser.parseOffice(buffer, {
+    fileType
+  });
+
   const converted = await ast.to("text", {
     includeImages: false,
-    textConfig: { preserveLayout: false, renderNotes: true }
+    textConfig: {
+      preserveLayout: false,
+      renderNotes: true
+    }
   });
+
   return cleanText(converted?.value ?? converted);
 }
 
