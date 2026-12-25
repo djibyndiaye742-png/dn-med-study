@@ -310,43 +310,79 @@ function parseQCMResult(content) {
       parsed = JSON.parse(raw.slice(start, end + 1));
     }
 
-    if (!Array.isArray(parsed.questions) || parsed.questions.length === 0) {
+    if (!Array.isArray(parsed.questions) || !parsed.questions.length) {
       return null;
     }
 
     const questions = parsed.questions.map((question, index) => {
       const options = Array.isArray(question.options)
-        ? Object.fromEntries(question.options.map((option, optionIndex) => [
-            option.letter || String.fromCharCode(65 + optionIndex),
-            option.text || option.value || ""
-          ]))
-        : question.options || {};
+        ? Object.fromEntries(
+            question.options.map((option, optionIndex) => [
+              String(option.letter || String.fromCharCode(65 + optionIndex))
+                .trim().toUpperCase(),
+              option.text || option.value || ""
+            ])
+          )
+        : Object.fromEntries(
+            Object.entries(question.options || {}).map(([key, value]) => [
+              key.toUpperCase(),
+              value
+            ])
+          );
 
-      const correctAnswers = question.correctAnswers ||
-        question.correct_answers ||
-        question.reponses_correctes ||
-        (question.answer ? [question.answer] : []);
+      const rawAnswers =
+        question.correctAnswers ??
+        question.correct_answers ??
+        question.reponses_correctes ??
+        question.answer ??
+        [];
+
+      const correctAnswers = [...new Set(
+        (Array.isArray(rawAnswers) ? rawAnswers : [rawAnswers])
+          .flatMap(value =>
+            String(value).toUpperCase().split(/[,;\s/]+/)
+          )
+          .filter(value => /^[A-Z]$/.test(value))
+      )];
+
+      const type = String(question.type || "")
+        .trim()
+        .toLowerCase();
+
+      // Le type dépend du format du QCM,
+      // jamais du nombre de bonnes réponses.
+      const isGroupage =
+        type === "groupage" ||
+        type === "multiple" ||
+        type === "multiple_choice" ||
+        question.multiple === true;
 
       return {
         id: question.id || `q-${index + 1}`,
-        question: question.question || question.enonce || `Question ${index + 1}`,
-        type: question.type === "multiple" || question.multiple === true
-          ? "multiple"
-          : "single",
+        question: question.question || question.enonce ||
+          `Question ${index + 1}`,
+        type: isGroupage ? "multiple" : "single",
         options,
-        correctAnswers: (Array.isArray(correctAnswers)
-          ? correctAnswers
-          : [correctAnswers]
-        ).map(value => String(value).trim().toUpperCase()),
-        explanation: question.explanation || question.explication || "",
+        correctAnswers,
+        explanation: question.explanation ||
+          question.explication || ""
       };
     }).filter(question =>
       question.question &&
       Object.keys(question.options).length >= 2 &&
-      question.correctAnswers.length > 0
+      (
+        question.type === "multiple" ||
+        question.correctAnswers.length > 0
+      )
     );
 
-    return questions.length ? { title: parsed.title || "Entraînement QCM", questions } : null;
+    return questions.length
+      ? {
+          title: parsed.title || "Entraînement QCM",
+          questions
+        }
+      : null;
+
   } catch (error) {
     console.warn("Format QCM non reconnu :", error);
     return null;
